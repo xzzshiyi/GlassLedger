@@ -1,0 +1,1293 @@
+<!doctype html>
+<html lang="zh-Hans"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>记账本</title>
+<style>/*@style*/</style></head>
+<body>
+<div id="stage">
+<div id="frame">
+  <header id="top"></header>
+  <main id="content"></main>
+  <div id="dock"><nav id="nav" aria-label="账本导航"></nav><div id="compose"></div></div>
+</div>
+<div id="shade" hidden><div id="veil" aria-hidden="true"></div><section id="dialog" role="dialog" aria-modal="true" aria-label="账本操作" tabindex="-1"></section></div>
+<div id="confirm" hidden><div id="confirmBody" role="alertdialog" aria-modal="true" aria-labelledby="askTitle" aria-describedby="askInfo"></div></div>
+<div id="toast" role="status"></div><input type="file" id="file" hidden accept=".json,application/json">
+</div>
+<script>
+/*@model*/
+function start(L,initial,options,demo,damaged) {
+'use strict'
+// 自绘线条图标，无需下载字体或素材。
+const paths={
+  system:'M12 3a9 9 0 100 18 9 9 0 000-18ZM12 3v18M15 6v12M18 8v8',
+  light:'M16 12a4 4 0 11-8 0 4 4 0 018 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+  dark:'M20.8 14.7A9.5 9.5 0 019.3 3.2a9 9 0 1011.5 11.5Z',
+  expense:'M3 12a9 9 0 1018 0 9 9 0 10-18 0 M8 8l8 8m0-7v7H9',
+  income:'M3 12a9 9 0 1018 0 9 9 0 10-18 0 M16 16 8 8m0 7V8h7',
+  donut:'M10 3a9 9 0 109 11h-9zM14 2v8h8a9 9 0 00-8-8z',
+  账本:'M6 3h12a2 2 0 012 2v16H6a3 3 0 01-3-3V6a3 3 0 013-3Z M3 18a3 3 0 013-3h14 M8 7h7 M8 10h4',
+  统计:'M4 20V10h3v10z M11 20V4h3v16z M18 20v-7h3v7z',
+  日历:'M5 5h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2ZM8 3v4m8-4v4M3 10h18 M8 14h1m3 0h1m3 0h1M8 17h1m3 0h1',
+  设置:'M3 6h4m4 0h10M3 12h11m4 0h3M3 18h4m4 0h10 M11 6a2 2 0 11-4 0 2 2 0 014 0ZM18 12a2 2 0 11-4 0 2 2 0 014 0ZM11 18a2 2 0 11-4 0 2 2 0 014 0Z',
+  搜索:'M17 10.5a6.8 6.8 0 11-13.6 0 6.8 6.8 0 0113.6 0ZM15.5 15.5l5 5',
+  账户:'M20 7H5a2 2 0 010-4h12v4M3 5v13a2 2 0 002 2h15V7m0 5h-4a2 2 0 000 4h4',
+  导出:'M12 15V3m-5 5 5-5 5 5M4 13v6a2 2 0 002 2h12a2 2 0 002-2v-6',
+  导入:'M12 3v12m-5-5 5 5 5-5M4 13v6a2 2 0 002 2h12a2 2 0 002-2v-6',
+  表格:'M3 4h18v16H3zM3 9h18M3 14h18M10 9v11',
+  隐藏:'M3 3l18 18M10 5q7-1 12 7l-3 4M6 7l-4 5q6 9 14 6M10 10a3 3 0 004 4',
+  显示:'M2 12q10-14 20 0-10 14-20 0ZM15 12a3 3 0 11-6 0 3 3 0 016 0Z',
+  预算:'M21 12a9 9 0 11-9-9M12 7a5 5 0 105 5M12 12l8-8M16 8V4l3-2v3h3l-2 3z',
+  笔记:'M15 5l4 4M4 20l5-1L21 7a2 2 0 000-3l-1-1a2 2 0 00-3 0L5 15z',
+  删:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+  退:'M9 5h12a1 1 0 011 1v12a1 1 0 01-1 1H9l-7-7zM12 9l6 6m0-6-6 6',
+  加:'M12 4v16M4 12h16',关:'M6 6l12 12M6 18 18 6',对:'M4 12l5 5L20 6',
+  左:'m15 5-7 7 7 7',右:'m9 5 7 7-7 7',下:'m6 9 6 6 6-6',
+  餐饮:'M4 3v5a3 3 0 006 0V3M7 3v18M19 21V3c-4 2-5 6-5 11h5',
+  咖啡:'M3 8h14v5a6 6 0 01-6 6H9a6 6 0 01-6-6ZM17 9h2a3 3 0 010 6h-2M6 3v2m4-3v3m4-2v2M3 22h15',
+  交通:'M4 16V6q0-3 8-3t8 3v10q0 2-2 2H6q-2 0-2-2ZM4 11h16M8 14.5h.2m7.6 0h.2M8 18l-3 3m11-3 3 3',
+  购物:'M5 8h14l2 13H3ZM9 10V6a3 3 0 016 0v4',
+  居家:'M3 11l9-8 9 8m-16-1v11h5v-7h4v7h5V10',
+  娱乐:'M8 6h8c5 0 8 14 4 14l-5-4H9l-5 4C0 20 3 6 8 6ZM8 9v5m-2.5-2.5h5M15 12h.1M18 10h.1',
+  健康:'M12 21C-7 8 6-2 12 6c6-8 19 2 0 15ZM7 12h3l2-3 2 6 1-3h2',
+  学习:'M3 4q5-1 9 2 4-3 9-2v15q-5-1-9 2-4-3-9-2ZM12 6v15',
+  旅行:'M10 3h4v4h-4zM4 7h16v13H4ZM8 7v13m8-13v13M7 20v2m10-2v2',
+  人情:'M4 10h16v11H4zM2 7h20v4H2zM12 7v14m0-14C0 7 8-3 12 7c4-10 12 0 0 0Z',
+  宠物:'M6 14q6-10 12 0c5 6-2 7-6 5-4 2-11 1-6-5ZM5 9a1.5 2 0 11-3 0 1.5 2 0 013 0ZM10 5a1.5 2 0 11-3 0 1.5 2 0 013 0ZM17 5a1.5 2 0 11-3 0 1.5 2 0 013 0ZM22 9a1.5 2 0 11-3 0 1.5 2 0 013 0Z',
+  其他:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  工资:'M3 7h18v13H3zM8 7V4h8v3M3 11q9 4 18 0M12 12v3',
+  奖金:'M6 3h12v5a6 6 0 01-12 0ZM6 5H2q0 7 5 7m11-7h4q0 7-5 7M12 14v6m-5 1h10',
+  兼职:'M3 5h18v12H3zM2 20h20M9 9l-2 2 2 2m6-4 2 2-2 2',
+  理财:'M3 18l6-6 4 3 8-10m-7 0h7v7',红包:'M5 3h14v18H5ZM5 7q7 8 14 0M14 12a2 2 0 11-4 0 2 2 0 014 0Z'
+}
+const colors=['#F08049','#B57851','#397FEC','#D65F9B','#8974E5','#E59930','#E25A70','#4979BF','#18ACAB','#CF7142','#AE8543','#6982A8']
+function tint(cat) {return colors[Math.max(0,L.expense.includes(cat)?L.expense.indexOf(cat):L.income.indexOf(cat))]}
+const icon=(s,w=21)=>`<svg aria-hidden="true" width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[s]||paths.其他}"/></svg>`
+const badge=c=>`<span class="badge" style="color:${tint(c)};background:${tint(c)}1c">${icon(c,22)}</span>`
+let db=initial,month=L.date().slice(0,7),page='账本',kind='out',pick='',query='',limit=60
+let repairable=!!payload.repairable&&!payload.preview
+const damagedMessage='当前账本只读，请先核对可用记录，再选择本机恢复。'
+let day=L.date(),year,editing,raw='',busy=false,tid,overlayAction=null
+let replaceAmountOnInput=false
+// Session-only view state. Never persist UI navigation in the ledger.
+const tabViews=new Map()
+let resultLimit=60
+const $=id=>document.getElementById(id), content=$('content'), dialog=$('dialog'), shade=$('shade')
+const titleName=()=>options.override||cleanName(db.displayName)||options.fallback
+const systemDark=matchMedia('(prefers-color-scheme:dark)')
+const reduceMotion=matchMedia('(prefers-reduced-motion:reduce)')
+const modes={system:'跟随系统',light:'白天',dark:'夜间'}
+window.applyReadingPreferences=({size,contrast})=>{
+  const root=document.documentElement
+  const scale=({xLarge:1.12,xxLarge:1.24,xxxLarge:1.36,accessibility1:1.52,accessibility2:1.66,
+    accessibility3:1.78,accessibility4:1.9,accessibility5:2})[size]||1
+  root.style.setProperty('--textScale',scale)
+  root.dataset.type=scale>=1.5?'access':scale>1?'large':'regular'
+  root.classList.toggle('strongContrast',!!contrast)
+}
+let appearance=payload.appearance||'system'
+if(demo&&!payload.preview){
+  try{appearance=localStorage.getItem('GlassLedger.demo.appearance')||'system'}catch{}
+}
+if(!Object.hasOwn(modes,appearance))appearance='system'
+function applyAppearance(){
+  const dark=appearance==='system'?systemDark.matches:appearance==='dark'
+  document.documentElement.dataset.scheme=dark?'dark':'light'
+  const selector=$('appearance')
+  if(selector)markSelection(selector,'appearance:'+appearance)
+  const preview=dialog.querySelector('.wView')
+  if(preview)widgetSheet(preview.dataset.size)
+}
+systemDark.addEventListener('change',()=>{if(appearance==='system')applyAppearance()})
+async function chooseAppearance(value){
+  if(appearance===value||!Object.hasOwn(modes,value))return
+  const old=appearance
+  appearance=value
+  // 先让滑块停到松手的位置，再等待系统切换配色。
+  markSelection($('appearance'),'appearance:'+value)
+  if(!reduceMotion.matches&&document.startViewTransition){
+    const change=document.startViewTransition(applyAppearance)
+    await change.updateCallbackDone
+  }else applyAppearance()
+  try{
+    if(demo){if(!payload.preview)try{localStorage.setItem('GlassLedger.demo.appearance',value)}catch{}}
+    else await request({op:'appearance',value})
+  }catch(error){appearance=old;applyAppearance();throw error}
+}
+function updateControls(container){
+  container.querySelectorAll('.seg').forEach(control=>markSelection(control))
+}
+const esc=v=>String(v).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]))
+const cash=L.money, int=n=>cash(n).replace(/\.00$/,'')
+const days=m=>new Date(+m.slice(0,4),+m.slice(5),0).getDate()
+const name=m=>+m.slice(5)+'月'
+function shift(m,i) {return L.date(new Date(+m.slice(0,4),+m.slice(5)-1+i,1)).slice(0,7)}
+function label(s) {
+  const t=new Date(),d=new Date(s+'T12:00:00')
+  let val=(d.getMonth()+1)+'月'+d.getDate()+'日'
+  if(s===L.date()) return '今天'
+  t.setDate(t.getDate()-1)
+  return s===L.date(t)?'昨天':val
+}
+const TOAST_MS=Object.freeze({normal:3000,error:6000,undo:7000})
+let undoRecord=null
+function clearNotice(){
+  clearTimeout(tid);undoRecord=null
+  $('toast').className='';$('toast').replaceChildren()
+}
+function notify(msg,ms=TOAST_MS.normal,undo=null) {
+  clearNotice()
+  const toast=$('toast')
+  toast.innerHTML='<span>'+esc(msg)+'</span>'
+  if(undo){
+    undoRecord={...undo,revision:db.revision}
+    toast.insertAdjacentHTML('beforeend',btn('undo','撤销','undoBtn'))
+    toast.classList.add('actionable')
+  }
+  toast.classList.add('show')
+  tid=setTimeout(clearNotice,ms)
+}
+function btn(action,html,cls='',title='') {
+  return `<button type="button" data-act="${esc(action)}" class="${cls}" ${title?'aria-label="'+esc(title)+'"':''}>${html}</button>`
+}
+const closeBtn=()=>btn('close',icon('关',18),'round','关闭')
+const easeOut='cubic-bezier(.22,.82,.24,1)'
+const veil=$('veil'), dismissFraction=.25
+let dismissMotion=null, origin=null, drag=null, preventSheetClick=false
+let actionOrigin=null
+const frame=$('frame')
+function captureFocus(node=document.activeElement,scope=frame){
+  if(!node||!scope.contains(node))return null
+  const region=scope===frame?(node.closest('#top,#content,#nav,#compose')||scope):scope
+  return {node,region:region.id,action:node.dataset?.act,id:node.id}
+}
+function canFocus(node,scope){
+  return !!node&&node.isConnected&&scope.contains(node)&&!node.disabled&&
+    !node.closest('[hidden],[inert]')&&node.getClientRects().length>0
+}
+function findFocus(ref,scope){
+  if(!ref)return null
+  if(canFocus(ref.node,scope))return ref.node
+  const region=$(ref.region)||scope
+  if(!scope.contains(region))return null
+  if(ref.id&&canFocus($(ref.id),region))return $(ref.id)
+  if(ref.action)return Array.from(region.querySelectorAll('[data-act]'))
+    .find(node=>node.dataset.act===ref.action&&canFocus(node,scope))||null
+  return null
+}
+function focusTracked(ref,scope,fallback=null){
+  const node=findFocus(ref,scope)||(canFocus(fallback,scope)?fallback:null)
+  if(node){node.focus({preventScroll:true});return true}
+  return false
+}
+function currentTabButton(){
+  return $('nav').querySelector('[aria-current="page"]')
+}
+const editableSelector='textarea,input:not([type]),input[type="text"],input[type="search"],input[type="number"],input[type="email"],input[type="url"],input[type="tel"],input[type="password"]'
+const fieldSelector='input,select,textarea'
+function isEditor(node){return !!node?.matches?.(editableSelector)}
+function hideKeyboard(){
+  if(dialog.contains(document.activeElement)&&document.activeElement.matches(fieldSelector))document.activeElement.blur()
+  if(canFocus(dialog,dialog))dialog.focus({preventScroll:true})
+  queueViewportLayout()
+}
+const viewport=window.visualViewport
+let viewportPending=0
+function queueViewportLayout(){
+  if(!viewportPending)viewportPending=requestAnimationFrame(updateViewportLayout)
+}
+function updateViewportLayout(){
+  viewportPending=0
+  const root=document.documentElement
+  const layoutHeight=root.clientHeight||window.innerHeight
+  let top=0,bottom=0
+  // WKWebView can resize its layout for the keyboard or keep it and shrink
+  // only the visual viewport. Use actual measured separation, never both.
+  if(viewport&&Number.isFinite(viewport.height)&&viewport.height>0&&
+      Math.abs((viewport.scale||1)-1)<.04&&layoutHeight>0){
+    top=Math.max(0,Math.min(layoutHeight-1,viewport.offsetTop||0))
+    bottom=Math.max(0,Math.min(layoutHeight-top-1,layoutHeight-top-viewport.height))
+  }
+  root.style.setProperty('--viewport-top',top+'px')
+  root.style.setProperty('--viewport-bottom',bottom+'px')
+  const active=document.activeElement,bar=$('keyboardBar')
+  if(bar){
+    const show=!shade.hidden&&!dismissMotion&&$('confirm').hidden&&(
+      dialog.contains(active)&&isEditor(active)&&
+        (top+bottom>20||matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0)
+      ||bar.contains(active))
+    bar.hidden=!show
+  }
+  if(shade.hidden||dismissMotion||drag||!$('confirm').hidden||
+    !dialog.contains(active)||!active.matches(fieldSelector)||
+    dialog.getAnimations().some(a=>a.playState==='running'))return
+  // Scroll only the sheet, not the underlying tab or the root viewport.
+  const field=active.closest('.note,.choice,.find,.budgetInput,.budgetMonth')||active
+  const box=dialog.getBoundingClientRect(),rect=field.getBoundingClientRect()
+  const minTop=Math.max(box.top,top,bar&&!bar.hidden?bar.getBoundingClientRect().bottom:0)+10
+  const maxBottom=Math.min(box.bottom,layoutHeight-bottom)-10
+  if(maxBottom<=minTop)return
+  if(rect.bottom>maxBottom)dialog.scrollTop+=rect.bottom-maxBottom
+  else if(rect.top<minTop)dialog.scrollTop-=minTop-rect.top
+}
+window.addEventListener('resize',queueViewportLayout)
+viewport?.addEventListener('resize',queueViewportLayout)
+viewport?.addEventListener('scroll',queueViewportLayout)
+document.addEventListener('focusin',queueViewportLayout)
+document.addEventListener('focusout',queueViewportLayout)
+function keepTabInModal(e){
+  if(e.key!=='Tab')return false
+  const scope=!$('confirm').hidden?$('confirmBody'):!shade.hidden&&!dismissMotion?dialog:null
+  if(!scope)return false
+  const items=Array.from(scope.querySelectorAll('button,input,select,textarea,[tabindex="0"]'))
+    .filter(node=>node.tabIndex>=0&&canFocus(node,scope))
+  if(!items.length){e.preventDefault();return true}
+  const index=items.indexOf(document.activeElement)
+  if(index<0||(!e.shiftKey&&index===items.length-1)||(e.shiftKey&&index===0)){
+    e.preventDefault();items[e.shiftKey?items.length-1:0].focus({preventScroll:true});return true
+  }
+  return false
+}
+let draftForm=null
+let overlaySaveAction=null
+function amountSignature(value){
+  const amount=L.cents(value)
+  return amount===null?String(value).trim():amount
+}
+function beginDraft(kind,read,save,context={}){
+  draftForm={kind,read,save,initial:JSON.stringify(read()),...context}
+}
+function isDraftDirty(){
+  if(!draftForm)return false
+  const value=draftForm.read()
+  return draftForm.changed?draftForm.changed(value):JSON.stringify(value)!==draftForm.initial
+}
+// The normal close affordances use this gate; close() is reserved for
+// already-authorized or committed operations.
+function requestDismiss(progress=0){
+  if(busy||shade.hidden||dismissMotion||!$('confirm').hidden)return
+  if(!isDraftDirty()){close(progress);return}
+  askDraft(()=>close())
+}
+function askDraft(discard,save=draftForm?.save){
+  if(!$('confirm').hidden||!isDraftDirty()||typeof save!=='function')return
+  ask('有未保存的更改','保存后继续；若放弃，本次更改将不会保留。','放弃更改',discard,
+    {cancelCaption:'继续编辑',saveAction:save})
+}
+function motion(node,frames,duration,easing=easeOut){
+  if(reduceMotion.matches||!node.animate)return null
+  return node.animate(frames,{duration,easing})
+}
+function sheet(body,cls='') {
+  if(undoRecord)clearNotice()
+  const opening=shade.hidden||!!dismissMotion
+  const fromY=dismissMotion?Math.max(0,dialog.getBoundingClientRect().top-dialog.offsetTop):null
+  const fromAlpha=dismissMotion?getComputedStyle(veil).opacity:0
+  const previous=opening?null:captureFocus(document.activeElement,dialog)
+  if(shade.hidden){
+    origin=captureFocus(actionOrigin,frame)||captureFocus(document.activeElement,frame)
+    actionOrigin=null
+  }
+  if(dialog.contains(document.activeElement))document.activeElement.blur()
+  dismissMotion?.cancel();dismissMotion=null
+  dialog.getAnimations().forEach(a=>a.cancel())
+  veil.getAnimations().forEach(a=>a.cancel())
+  veil.style.opacity=''
+  dialog.style.transform=''
+  drag=null
+  draftForm=null
+  dialog.className='sheet '+cls
+  dialog.innerHTML='<div class="handle" aria-hidden="true"></div><div id="keyboardBar" hidden>'+btn('keyboardDone','收起键盘','link')+'</div>'+body
+  dialog.scrollTop=0
+  shade.hidden=false;shade.inert=false;$('frame').inert=true;overlayAction=null;overlaySaveAction=null
+  updateControls(dialog)
+  dialog.setAttribute('aria-label',dialog.querySelector('h2')?.textContent||(editing?.id?'修改记录':'记一笔'))
+  // Replacing controls in a sheet must not reopen a keyboard/picker.
+  const priorButton=previous?.node.tagName==='BUTTON'?previous:null
+  focusTracked(priorButton,dialog,dialog)
+  queueViewportLayout()
+  if(opening){
+    motion(veil,[{opacity:fromAlpha},{opacity:1}],248)
+    const start=fromY===null?'100%':fromY+'px'
+    const openingMotion=motion(dialog,[{transform:'translate3d(0,'+start+',0)'},{transform:'translate3d(0,0,0)'}],380,'cubic-bezier(.18,.85,.24,1)')
+    if(openingMotion)openingMotion.onfinish=queueViewportLayout
+  }
+}
+function close(progress=0){
+  if(shade.hidden||dismissMotion)return
+  draftForm=null
+  drag=null
+  const transform=getComputedStyle(dialog).transform
+  const opacity=getComputedStyle(veil).opacity
+  dialog.getAnimations().forEach(a=>a.cancel())
+  veil.getAnimations().forEach(a=>a.cancel())
+  if(dialog.contains(document.activeElement))document.activeElement.blur()
+  $('frame').inert=false;shade.inert=true;overlayAction=null;overlaySaveAction=null
+  const duration=Math.round(272-120*Math.min(1,progress))
+  const done=()=>{
+    shade.hidden=true;dialog.innerHTML='';dialog.style.transform=''
+    veil.style.opacity=''
+    dismissMotion=null
+    focusTracked(origin,frame,currentTabButton())
+    origin=null
+    queueViewportLayout()
+  }
+  motion(veil,[{opacity},{opacity:0}],duration,'ease-out')
+  dismissMotion=motion(dialog,[{transform},{transform:'translate3d(0,100%,0)'}],duration,
+    progress>0?'cubic-bezier(.18,.55,.3,1)':'cubic-bezier(.35,.03,.55,1)')
+  if(dismissMotion)dismissMotion.onfinish=done
+  else done()
+}
+// 到达顶部以后才接管下拉。表单控件、横向操作及内容向上滚动仍交给系统。
+function beginDrag(target,p,id){
+  preventSheetClick=false
+  if(busy||dismissMotion||drag||!$('confirm').hidden||target.closest('input,select,label,textarea,button,.seg'))return
+  const entry=dialog.classList.contains('entry')
+  drag={id,x:p.clientX,y:p.clientY,active:false,offset:0,entry,startedAt:performance.now()}
+}
+function moveDrag(e,p,id){
+  if(drag?.id!==id||busy)return
+  if(!drag.active){
+    if(dialog.scrollTop>0){
+      drag.x=p.clientX;drag.y=p.clientY;drag.startedAt=performance.now();return
+    }
+    const dy=p.clientY-drag.y,dx=p.clientX-drag.x
+    if(Math.max(Math.abs(dx),Math.abs(dy))<(drag.entry?8:5))return
+    if(dy<=0||Math.abs(dx)*(drag.entry?1.1:1)>dy||!e.cancelable){drag=null;return}
+    drag.active=true;preventSheetClick=true
+    drag.height=dialog.offsetHeight
+    // 过渡中也允许重新抓住弹窗，从当时的可见位置开始。
+    const running=dialog.getAnimations()
+    const offset=running.length?Math.max(0,dialog.getBoundingClientRect().top-dialog.offsetTop):0
+    drag.base=offset
+    running.forEach(a=>a.cancel())
+    veil.getAnimations().forEach(a=>a.cancel())
+    if(id!=='finger')dialog.setPointerCapture(id)
+  }
+  if(e.cancelable)e.preventDefault()
+  drag.offset=Math.max(0,drag.base+p.clientY-drag.y)
+  if(drag.entry){
+    const step=p.clientY-(drag.lastY??drag.y)
+    if(step!==0){drag.lastDown=step>0;drag.lastMoveAt=performance.now()}
+    drag.lastX=p.clientX;drag.lastY=p.clientY
+  }
+  const progress=drag.offset/drag.height
+  // 手指直接控制位置。减弱动态效果时只跳过松手后的过渡。
+  dialog.style.transform='translate3d(0,'+drag.offset+'px,0)'
+  veil.style.opacity=String(Math.max(0,1-progress))
+}
+function endDrag(id,released=false){
+  if(!drag||id!==drag.id)return
+  const {active,offset,base,height,entry,x,lastX,startedAt,lastDown,lastMoveAt}=drag;drag=null
+  if(!active||dismissMotion)return
+  const travel=offset-base,now=performance.now()
+  // Only the entry sheet uses the shorter, deliberately vertical gesture.
+  // Ignore tiny flicks, an upward reversal, and a drag held before release.
+  const vertical=travel>=Math.abs(lastX-x)*1.1
+  const entryDistance=Math.max(60,Math.min(100,height*.14))
+  const flick=travel>=40&&lastDown&&now-lastMoveAt<=120&&travel/Math.max(1,now-startedAt)>=.45
+  const passed=entry?vertical&&(travel>=entryDistance||flick):travel>=height*dismissFraction
+  const wantsDismiss=released&&!busy&&$('confirm').hidden&&passed
+  if(wantsDismiss&&!isDraftDirty()){
+    requestDismiss(offset/height)
+    return
+  }
+  // Rebound before opening the confirmation, so the retained form is visible.
+  const alpha=veil.style.opacity
+  dialog.style.transform='';veil.style.opacity=''
+  if(offset){
+    motion(dialog,[{transform:'translate3d(0,'+offset+'px,0)'},{transform:'translate3d(0,0,0)'}],308)
+    motion(veil,[{opacity:alpha||1},{opacity:1}],220)
+  }
+  if(wantsDismiss)requestDismiss()
+}
+// A second finger can start on the backdrop, so dialog-only listeners
+// cannot always see it. Cancel only an armed entry touch drag; ordinary
+// internal single-finger release still follows the original local handler.
+function cancelOutsideEntryTouch(e){
+  if(!drag?.entry||drag.id!=='finger')return
+  const inside=e.target instanceof Node&&dialog.contains(e.target)
+  if(e.touches.length>1||!inside||e.type==='touchcancel')endDrag('finger',false)
+}
+for(const type of ['touchstart','touchmove','touchend','touchcancel'])
+  window.addEventListener(type,cancelOutsideEntryTouch,{capture:true,passive:true})
+dialog.addEventListener('touchstart',e=>{
+  if(e.touches.length!==1){endDrag('finger');return}
+  beginDrag(e.target,e.touches[0],'finger')
+},{passive:true})
+dialog.addEventListener('touchmove',e=>{
+  if(e.touches.length===1)moveDrag(e,e.touches[0],'finger')
+},{passive:false})
+dialog.addEventListener('touchend',e=>endDrag('finger',e.touches.length===0))
+dialog.addEventListener('touchcancel',()=>endDrag('finger',false))
+dialog.addEventListener('pointerdown',e=>{
+  if(e.target.closest('#keyboardBar button')){e.preventDefault();return}
+  if(e.pointerType!=='touch'&&e.isPrimary&&e.button===0)beginDrag(e.target,e,e.pointerId)
+})
+window.addEventListener('pointermove',e=>moveDrag(e,e,e.pointerId))
+window.addEventListener('pointerup',e=>endDrag(e.pointerId,true))
+for(const type of ['pointercancel','lostpointercapture'])window.addEventListener(type,e=>endDrag(e.pointerId,false))
+window.addEventListener('blur',()=>endDrag(drag?.id))
+dialog.addEventListener('click',e=>{
+  if(preventSheetClick&&e.detail>0){e.preventDefault();e.stopPropagation()}
+},true)
+let beforeAsk=null
+function ask(title,info,caption,fn,{cancelCaption='取消',saveAction=null}={}){
+  if(!$('confirm').hidden)return false
+  if(undoRecord)clearNotice()
+  const scope=shade.hidden?frame:dialog
+  beforeAsk=captureFocus(document.activeElement,scope)||captureFocus(actionOrigin,scope)
+  if(isEditor(document.activeElement))document.activeElement.blur()
+  const actions=btn('cancel',cancelCaption)+(saveAction?btn('saveDraft','保存'):'')+btn('confirm',caption,'warn')
+  $('confirmBody').classList.toggle('draftPrompt',!!saveAction)
+  const leading=saveAction?`<span class="draftGlyph" aria-hidden="true">${icon('笔记',24)}</span>`:''
+  $('confirmBody').innerHTML=`${leading}<h3 id="askTitle">${esc(title)}</h3><p id="askInfo">${esc(info)}</p><div${saveAction?' class="draftActions"':''}>${actions}</div>`
+  overlayAction=fn;overlaySaveAction=saveAction;$('confirm').hidden=false
+  $('frame').inert=true;shade.inert=true
+  $('confirmBody').querySelector('button').focus({preventScroll:true})
+  motion($('confirmBody'),[{opacity:0,transform:'scale(.97)'},{opacity:1,transform:'scale(1)'}],180)
+  queueViewportLayout()
+  return true
+}
+function answer(ok){
+  if($('confirm').hidden)return
+  const action=ok==='save'?overlaySaveAction:ok===true?overlayAction:null
+  $('confirm').hidden=true;overlayAction=null;overlaySaveAction=null
+  $('frame').inert=!shade.hidden;shade.inert=shade.hidden
+  if(shade.hidden)focusTracked(beforeAsk,frame,currentTabButton())
+  else if(ok===false)focusTracked(beforeAsk,dialog,dialog)
+  else focusTracked(null,dialog,dialog)
+  beforeAsk=null
+  queueViewportLayout()
+  if(action)action()
+}
+function header(t) {return `<div class="row sheetHead"><h2>${t}</h2>${closeBtn()}</div>`}
+function title(t,right='') {return `<div class="row heading"><h2>${t}</h2>${right}</div>`}
+function empty(text,action=false) {
+  return `<div class="card empty">${icon('账本',32)}<b>${text}</b>${action?btn('add','记第一笔','link'):''}</div>`
+}
+const rows=()=>L.sorted(L.monthly(db,month))
+function record(r) {
+  return btn('edit:'+r.id,badge(r.cat)+`<span class="rowText"><b>${esc(r.note||r.cat)}</b><small>${r.note?r.cat+' · ':''}${r.account} · ${r.time}</small></span><strong class="num ${r.type==='in'?'green':''}">${r.type==='out'?'−':'+'}${L.amount(r.sum)}</strong>`,'record')
+}
+function list(rs,zero='没有符合条件的记录',first=false,maxRows=limit){
+  if(!rs.length)return empty(zero,first)
+  const groups=new Map()
+  for(const r of rs) {if(!groups.has(r.day)) groups.set(r.day,[]); groups.get(r.day).push(r)}
+  let rendered=0,html=''
+  for(const [d,items] of groups) {
+    if(rendered>=maxRows)break
+    const {inc,out}=L.stats(items)
+    const dow='日一二三四五六'[new Date(d+'T12:00:00').getDay()]
+    html+=`<div class="card group"><div class="dayline row"><b>${label(d)}<span> 周${dow}</span></b><small>${out?'支 '+int(out):''}  ${inc?'收 '+int(inc):''}</small></div>${items.slice(0,maxRows-rendered).map(record).join('')}</div>`
+    rendered+=items.length
+  }
+  return html+(rs.length>maxRows?btn('more','再显示 60 笔','more'):'')
+}
+
+function budget(out,inc,net) {
+  const b=budgetState(db.budgets[month]||0,out)
+  const heading=month===L.date().slice(0,7)?'本月支出':name(month)+'支出'
+  const pct=b.cap?b.pct:'＋'
+  const meter=`<div class="dial">
+    <svg viewBox="0 0 108 108" aria-hidden="true">
+      <defs><linearGradient id="arc" x1="0" y1="0" x2="1" y2="0">
+        <stop stop-color="#4483FF"/><stop offset=".58" stop-color="#4CAFFA"/><stop offset="1" stop-color="#36D9CC"/>
+      </linearGradient></defs>
+      <g fill="none" stroke-linecap="round" stroke-width="10" transform="rotate(-90 54 54)">
+        <circle cx="54" cy="54" r="46" stroke="var(--track)"/>
+        ${b.filled?`<circle cx="54" cy="54" r="46" stroke="${b.over?'var(--warn)':'url(#arc)'}" stroke-dasharray="${289.027*b.filled} 290"/>`:''}
+      </g>
+    </svg>
+    <div class="dialLabel ${b.over?'warn':''}"><b style="font-size:${Math.min(22,120/pct.length)}px">${esc(pct)}</b><small>${b.cap?'预算已用':'设预算'}</small></div>
+  </div>`
+  const value=L.amount(out), cut=value.lastIndexOf('.')
+  const caption=b.cap?`<span class="${b.over?'warn':''}">${b.over?'超出预算':'预算剩余'} ${esc(budgetMoney(b.remaining))}</span>`:'设置每月预算'
+  return btn('budget',`<svg class="ribbon" viewBox="0 0 380 210" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="wave" x1="0" y1="0" x2="1" y2=".4"><stop stop-color="#FFF" stop-opacity="0"/><stop offset=".68" stop-color="#FFF" stop-opacity=".68"/><stop offset="1" stop-color="#FFF" stop-opacity=".12"/></linearGradient>
+    </defs>
+    <path fill="url(#wave)" d="M0 131 C186 208 205 15 380 46 L380 178 Q116 218 0 131"/>
+    <path d="M-10 120 C150 206 267 37 400 85 L400 210 H-10Z" fill="url(#wave)" stroke="url(#wave)"/>
+  </svg>
+  <div class="capTop"><div class="bigAmount">
+    <span class="caption">${heading}</span>
+    <strong style="font-size:min(10.2vw,${Math.min(42,330/value.length)}px)"><em>¥</em>${value.slice(0,cut)}<span>${value.slice(cut)}</span></strong>
+    <span class="balance">${caption}${icon('右',13)}</span>
+  </div>${meter}</div>
+  <div class="capBottom">${[['收入',inc],['结余',net],['月预算',b.cap||null]].map(([k,v])=>{
+    const s=v===null?'未设置':k==='月预算'?budgetMoney(v):cash(v)
+    return `<div><span>${k}</span><b class="${v<0?'warn':''}" style="font-size:min(4.2vw,${Math.min(17,170/s.length)}px)">${esc(s)}</b></div>`
+  }).join('')}</div>`,'card hero')
+}
+
+// 首页与周详情共用同一组按自然日汇总的支出，零支出只画基线。
+function trend(){
+  const w=lastWeek(L,db)
+  const heading=btn('week',`<b>近 7 天支出</b><strong>${cash(w.total)}${icon('右',16)}</strong>`,'row weekHead')
+  const cols=w.days.map((d,i)=>{
+    const height=d.sum?100*d.sum/w.peak:0
+    const label=i===6?'今天':'周'+d.tag
+    return btn('weekday:'+d.day,`<span class="column"><i class="${d.sum?'':'zero'}" style="height:${height}%"></i></span><span>${label}</span>`,
+      i===6?'today':'',d.day+' 支出 '+cash(d.sum))
+  }).join('')
+  return `<section class="card trend" aria-label="近七天支出柱状图">${heading}<div class="weekBars">${cols}</div></section>`
+}
+function home(rs){
+  const s=L.stats(rs)
+  return budget(s.out,s.inc,s.net)+trend()+
+    title('收支明细<small>'+rs.length+' 笔</small>',btn('search',icon('搜索',17)+'搜索','searchBtn','搜索本月明细'))+
+    list(rs,'这个月还没有记录',true)
+}
+
+function weekSheet(selected=L.date()){
+  const w=lastWeek(L,db)
+  const cells=w.days.map(d=>{
+    const mark=d.sum?Math.max(2,100*d.sum/w.peak):0
+    const current=d.day===selected
+    return btn('weekday:'+d.day,`<div class="barSpace"><i style="height:${mark}%"></i></div><span>${d.tag}</span><small>${d.day.slice(5).replace('-','/')}</small>`,current?'marked':'',d.day+' 支出 '+cash(d.sum))
+  }).join('')
+  const rs=L.sorted(db.rows.filter(r=>r.day===selected&&r.type==='out'))
+  const selectedSum=L.stats(rs).out
+  const labelDay=selected===L.date()?'今天':selected.slice(5).replace('-','/')
+  const table=rs.length?'<div class="card group">'+rs.map(record).join('')+'</div>':empty('这一天没有支出')
+  sheet(header('近 7 天支出')+`<div class="weekCard card"><div class="row"><strong>${cash(w.total)}</strong><small>日均 ${cash(Math.round(w.total/7))}</small></div><div class="columnChart">${cells}</div></div>`+
+    title(labelDay+' · '+cash(selectedSum),btn('addDay:'+selected,icon('加',16)+' 记这天','link'))+table,'results weekly')
+}
+function artSVG(art){
+  const shapes=art.items.map(i=>{
+    if(i.kind==='text'){
+      const anchor=i.align==='center'?'middle':i.align==='right'?'end':'start'
+      const x=i.x+(i.align==='center'?i.w/2:i.align==='right'?i.w:0)
+      return `<text fill="${i.c}" text-anchor="${anchor}" x="${x}" y="${i.y+i.font}" font-size="${i.font}" font-weight="${i.bold?660:500}">${esc(i.text)}</text>`
+    }
+    if(i.kind==='rect')return `<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" fill="${i.c}"/>`
+    if(i.kind==='teeth'){
+      let path='M0 '+i.y
+      for(let x=0;x<i.w;x+=8)path+=' L'+(x+4)+' '+(i.y+i.h)+' L'+Math.min(x+8,i.w)+' '+i.y
+      return `<path d="${path}Z" fill="${i.c}"/>`
+    }
+    if(i.kind==='arc'){
+      const len=Math.PI*2*i.r
+      return `<circle cx="${i.x}" cy="${i.y}" r="${i.r}" stroke="${i.c}" stroke-width="${i.thick}" stroke-dasharray="${i.ratio*len} ${len}" fill="none" stroke-linecap="round" transform="rotate(-90 ${i.x} ${i.y})"/>`
+    }
+    return `<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="${Math.min(i.h/2,i.w/2)}" fill="${i.c}"/>`
+  }).join('')
+  return `<svg viewBox="0 0 ${art.w} ${art.h}" preserveAspectRatio="xMidYMid meet">${shapes}</svg>`
+}
+let largeStyle=payload.largeStyle||'auto',ticketLayout='tall'
+if(demo&&!payload.preview){
+  try{largeStyle=localStorage.getItem('GlassLedger.demo.largeStyle')||'auto'}catch{}
+}
+async function chooseLargeStyle(next){
+  if(next===largeStyle||!['auto','receipt','chart'].includes(next))return
+  const old=largeStyle
+  largeStyle=next
+  widgetSheet('large')
+  try{
+    if(demo){if(!payload.preview)try{localStorage.setItem('GlassLedger.demo.largeStyle',next)}catch{}}
+    else await request({op:'largeStyle',value:next})
+  }catch(error){largeStyle=old;widgetSheet('large');throw error}
+}
+function widgetView(size){
+  const m=widgetModel(L,db),sm=size==='small',lg=size==='large'
+  const dark=document.documentElement.dataset.scheme==='dark'
+  if(usesReceipt(size,largeStyle,dark)){
+    const layout=size==='extra'?ticketLayout:'large'
+    const ticket=receipt(m,titleName(),layout,dark)
+    const actions={add:'widgetAdd',budget:'widgetBudget',stats:'widgetStats',week:'week'}
+    const paper=ticket.columns.map(col=>`<div style="background:${ticket.paper}">${col.map(p=>btn(actions[p.action],artSVG(p),'strip',p.label)).join('')}</div>`).join('')
+    return `<section class="wView receipt ${layout}" data-size="${size}" style="background:${ticket.back}">${paper}</section>`
+  }
+  const show=p=>artSVG(drawing(m,p,dark))
+  const head=`<div class="row"><b class="wName">${esc(titleName())}</b>${sm?'':'<span>'+m.todayText+'</span>'}${btn('widgetAdd','＋ 记一笔','widgetAdd','小组件记一笔')}</div>`
+  const charts=sm?btn('widgetAdd',show('small'),'miniOnly','快速记账'):`<div class="sideCharts">${btn('widgetBudget',show('month'),'','调整本月预算')}${btn('week',show('week'),'','查看近七天支出')}</div>`
+  const more=lg?`<div class="wMore"><div class="row"><span>收入 ${m.fmt(m.s.inc)}</span><span>结余 ${m.fmt(m.s.net)}</span></div>
+  <div class="row"><b>支出分类</b>${btn('widgetStats','查看统计 ›','link')}</div>
+  ${m.hidden?'账目已隐藏':m.top.length?m.top.map(x=>`<div class="row"><b>${x.cat}　<small>${(x.n*100/m.s.out).toFixed(1)}%</small></b><strong>${m.fmt(x.n)}</strong></div>`).join(''):'本月暂无支出'}</div>`:''
+  return `<section class="wView ${size}" data-size="${size}">${head}${charts}${more}</section>`
+}
+function widgetSheet(size='medium'){
+  const paper=usesReceipt(size,largeStyle,document.documentElement.dataset.scheme==='dark')
+  const tip=size==='small'?'轻点小号小组件，直接记一笔支出。':paper?'点票头记一笔，点预算调整额度，点明细查看统计，点条码区域查看近 7 天支出。':'点圆环调整本月预算，点柱状图查看近 7 天的支出，点加号记账。'
+  const hint=size==='large'?'默认样式会应用到桌面。自动模式下，浅色用小票，深色用图表。':size==='extra'?'横竖版由桌面提供的超大号尺寸决定。':'桌面刷新时间由 iOS 决定。'
+  const pair=size==='large'?`<p class="hint presets">同时摆放两款时，长按各自的小组件，在参数栏分别填入<br>小票　<code>{"style":"receipt"}</code><br>图表　<code>{"style":"chart"}</code></p>`:''
+  if(shade.hidden||dismissMotion||!$('sizePicker')){
+    const tabs=['small','medium','large','extra'].map((v,i)=>btn('size:'+v,['小号','中号','大号','超大号'][i],v===size?'on':'')).join('')
+    const styles=['auto','receipt','chart'].map((k,i)=>btn('largeStyle:'+k,['自动','小票','图表'][i],largeStyle===k?'on':'')).join('')
+    const layouts=['tall','wide'].map((k,i)=>btn('layout:'+k,['竖版','横版'][i],ticketLayout===k?'on':'')).join('')
+    sheet(header('桌面小组件')+`<div id="sizePicker" class="seg" role="group" aria-label="小组件尺寸">${tabs}</div>
+      <div id="largeOptions" class="widgetOptions row"><b>默认样式</b><div class="seg" role="group" aria-label="大号默认样式" id="stylePicker">${styles}</div></div>
+      <div id="extraOptions" class="widgetOptions row"><b>预览方向</b><div class="seg" role="group" aria-label="预览方向" id="layoutPicker">${layouts}</div></div>
+      <div id="widgetDetail"></div>`,'widgetSheet')
+  }
+  markSelection($('sizePicker'),'size:'+size)
+  $('largeOptions').hidden=size!=='large'
+  $('extraOptions').hidden=size!=='extra'
+  if(size==='large')markSelection($('stylePicker'),'largeStyle:'+largeStyle)
+  if(size==='extra')markSelection($('layoutPicker'),'layout:'+ticketLayout)
+  $('widgetDetail').innerHTML=`${widgetView(size)}<p class="hint">${tip}${hint}</p>${pair}`
+}
+function stats(rs){
+  const tabs=['out','in'].map(k=>btn('stats:'+k,k==='out'?'支出':'收入',kind===k?'on':'')).join('')
+  return `<div id="statPicker" class="seg" role="group" aria-label="统计类型">${tabs}</div><div id="statReadout" class="srOnly" role="status" aria-atomic="true"></div><div id="statView">${statsBody(rs)}</div>`
+}
+function statsBody(rs,selected='') {
+  const filtered=rs.filter(r=>r.type===kind),total=filtered.reduce((s,r)=>s+r.sum,0)
+  const all=L.categories(kind).map(c=>{
+    const a=filtered.filter(r=>r.cat===c)
+    return {cat:c,num:a.length,n:a.reduce((s,r)=>s+r.sum,0)}
+  }).filter(x=>x.n).sort((a,b)=>b.n-a.n)
+  const t=kind==='out'?'支出':'收入'
+  if(!total)return empty('这个月还没有'+t)+btn(kind,'记'+t,'more')
+  const choice=all.find(x=>x.cat===selected)
+  const percent=x=>(x.n/total*100).toFixed(1)+'%'
+  let offset=0
+  const arcs=all.map(x=>{
+    const w=x.n/total*100,gap=all.length===1?0:Math.min(.68,w*.2)
+    const focus=choice===x
+    const circle=`<circle data-act="highlight:${x.cat}" cx="80" cy="80" r="66" pathLength="100" stroke="${tint(x.cat)}" stroke-width="${focus?23:17}" opacity="${choice&&!focus ? .24 : 1}" fill="none" stroke-dasharray="${w-gap} ${100-w+gap}" stroke-dashoffset="${-offset}" transform="rotate(-90 80 80)"/>`
+    offset+=w;return circle
+  }).join('')
+  const one=all.length===1,amount=cash(choice?choice.n:total),top=all[0],avg=cash(Math.round(total/filtered.length))
+  const label=choice?choice.cat:name(month)+'总'+t
+  const description=choice?percent(choice)+' · '+choice.num+' 笔':filtered.length+' 笔'
+  const spoken=name(month)+'总'+t+cash(total)+'，最大分类'+top.cat+'，占'+percent(top)+'，平均每笔'+avg+'。'
+  const center=`<small>${label}</small><b style="font-size:min(5.6vw,${Math.min(22,188/amount.length)}px,${178/amount.length}cqi)">${amount}</b><small>${description}</small>`
+  const chart=`<div class="card breakdown" role="group" aria-label="${spoken}">
+    <div class="ring${one?' single':''}">${one?'':'<svg aria-hidden="true" viewBox="0 0 160 160">'+arcs+'</svg>'}
+    ${choice?btn('highlight:'+choice.cat,center,'ringCenter','显示本月总'+t):'<div class="ringCenter">'+center+'</div>'}</div>
+    <div class="summary"><div><small>最大分类</small><b><i style="background:${tint(top.cat)}"></i>${top.cat} · ${percent(top)}</b></div><div><small>平均每笔</small><b style="font-size:min(4.2vw,${Math.min(17,198/avg.length)}px)">${avg}</b></div></div></div>`
+  const hint=choice?btn('highlight:'+choice.cat,'显示总额','link'):'<small>'+(one?'点分类查看明细':'点分类查看占比')+'</small>'
+  const ranks=all.map(x=>{
+    const info=badge(x.cat)+`<span class="rowText"><b>${x.cat} <small>${x.num} 笔</small></b><i class="track"><i style="width:${100*x.n/total}%;background:${tint(x.cat)}"></i></i></span><span class="percent"><b>${cash(x.n)}</b><small>${percent(x)}</small></span>`
+    if(one)return btn('cat:'+x.cat,info+icon('右',14),'record',x.cat+'全部明细，'+cash(x.n))
+    return `<div class="statRow${choice===x?' picked':''}"><button class="record" data-act="highlight:${x.cat}" aria-pressed="${choice===x}">${info}</button>${btn('cat:'+x.cat,icon('右',15),'catDetail','查看'+x.cat+'明细')}</div>`
+  }).join('')
+  return chart+title('分类排行',hint)+'<div class="card group">'+ranks+'</div>'
+}
+function highlightCategory(cat){
+  const view=$('statView'),prev=view.querySelector('.picked .record')
+  const chosen=prev?.dataset.act==='highlight:'+cat?'':cat
+  const focus=document.activeElement?.closest('#statView button')?.dataset.act
+  view.innerHTML=statsBody(rows(),chosen)
+  if(focus)Array.from(view.querySelectorAll('.statRow .record')).find(b=>b.dataset.act===focus)?.focus({preventScroll:true})
+  $('statReadout').textContent=view.querySelector('.ringCenter').innerText.replace(/\n/g,'，')
+  const ring=view.querySelector('.ring')
+  if(ring.getBoundingClientRect().top<content.getBoundingClientRect().top)
+    content.scrollTo({top:0,behavior:reduceMotion.matches?'instant':'smooth'})
+  motion(ring,[{opacity:.72},{opacity:1}],155)
+}
+function calendar(rs) {
+  const first=(new Date(month+'-01T12:00:00').getDay()+6)%7
+  let grid=Array.from('一二三四五六日').map(s=>'<small>'+s+'</small>').join('')+'<span></span>'.repeat(first)
+  const sums={}
+  for(const r of rs) {const o=sums[r.day]||(sums[r.day]={in:0,out:0});o[r.type]+=r.sum}
+  for(let i=1;i<=days(month);i++){
+    const d=month+'-'+L.pad(i),x=sums[d],today=d===L.date(),selected=d===day
+    const activity=[x?.out?'支出 '+cash(x.out):'',x?.in?'收入 '+cash(x.in):''].filter(Boolean).join('，')||'没有收支记录'
+    grid+=btn('day:'+d,`<span>${i}</span><span class="dots" aria-hidden="true">${x?.out?'<i class="debit"></i>':''}${x?.in?'<i class="credit"></i>':''}</span>`,selected?'chosen':today?'today':'',d+'，'+activity)
+      .replace('<button ',`<button aria-pressed="${selected}"${today?' aria-current="date"':''} `)
+  }
+  const sub=rs.filter(r=>r.day===day),s=L.stats(sub)
+  return `<div class="cal card"><div class="grid">${grid}</div><p class="calendarScrollHint">左右滑动查看完整日历</p><div class="legend"><i class="debit" aria-hidden="true"></i>支出<i class="credit" aria-hidden="true"></i>收入</div></div>`+
+    title(label(day),btn('add',icon('加',16)+' 记这天','link'))+
+    (sub.length?`<p class="dim">支出 ${cash(s.out)}　收入 ${cash(s.inc)}</p><div class="card group">${sub.slice(0,limit).map(record).join('')}</div>`+(sub.length>limit?btn('more','更多','more'):''):empty('这一天还没有记录'))
+}
+function setting(act,pic,name,hint='') {
+  return btn(act,icon(pic,21)+`<span>${name}</span><small>${esc(hint)}</small>`+icon('右',15),'setting')
+}
+
+let settingsMonth='',lastExport=payload.lastExport||null
+let recoveryInfo=payload.recovery||null,recoveryUnavailable=!!payload.recoveryUnavailable
+let demoRollback=null,demoSequence=0
+function recoveryStatus(){
+  if(recoveryUnavailable)return '恢复前快照暂时无法读取，请重新打开账本后检查。'
+  if(!recoveryInfo)return '恢复备份前会先自动保存一份当前账本。'
+  return '已保存恢复前快照 · '+recoveryInfo.rows+' 笔记录 · r'+recoveryInfo.revision
+}
+function exportStatus(){
+  if(demo||payload.preview)return '预览模式，未检查正式账本的备份。'
+  if(!lastExport)return '没有找到当前账本的 JSON 导出记录。'
+  const when=new Date(lastExport.time)
+  const date=L.date(when)+' '+L.pad(when.getHours())+':'+L.pad(when.getMinutes())
+  return (lastExport.revision===db.revision?'当前版本已导出 JSON':'账本已更改，上次导出 JSON')+' · '+date
+}
+function settings() {
+  const m=settingsMonth||month
+  const choices=Object.entries(modes).map(([key,label])=>
+    btn('appearance:'+key,icon(key,18)+label,key===appearance?'on':'')).join('')
+  return title('外观')+`<div class="seg" role="group" aria-label="外观" id="appearance">${choices}</div>`+
+    title('账本与小组件')+`<div class="card group">${setting('rename','笔记','账本名称',titleName())}
+    ${setting('budget','预算',m.slice(0,4)+'年'+name(m)+'预算',db.budgets[m]?budgetMoney(db.budgets[m]):'未设置')}
+    ${setting('size:medium','其他','桌面小组件','预览')}
+    <label class="setting privacy">
+      ${icon(db.privateWidget?'隐藏':'显示',21)}<span>隐藏小组件金额</span>
+      <input type="checkbox" switch role="switch" data-act="privacy" class="${'switch' in HTMLInputElement.prototype?'nativeSwitch':'webSwitch'}" ${db.privateWidget?'checked':''}>
+    </label></div>`+
+    title('备份与导出')+`<div class="card group">${setting('backup','导出','备份账本','JSON')+setting('csv','表格','导出全部明细','CSV')}</div>
+    <p class="hint" id="backupHint">${esc(exportStatus())}</p>
+    <div class="card group restoreGroup">${setting('restore','导入','从备份恢复','替换账目与预算')}${recoveryInfo?setting('rollback','导入','恢复前快照','恢复此版本'):''}</div>
+    <p class="hint">恢复会替换当前 ${db.rows.length} 笔账目和全部预算，保留账本名称及隐藏金额设置。妥善保管明文导出文件。</p>
+    <p class="hint" id="recoveryHint">${esc(recoveryStatus())}</p>
+    <div class="card group">${setting('help','账本','使用帮助')}</div>
+    <p class="versionFooter">${typeof payload.appVersion==='string'&&payload.appVersion.trim()?'版本 '+esc(payload.appVersion):'版本不可用'}</p>`
+}
+function renameSheet(){
+  sheet(header('账本名称')+`<input id="displayName" class="nameInput" aria-label="账本名称" maxlength="48" value="${esc(titleName())}" placeholder="${esc(options.fallback)}">
+  <p class="hint">最多 24 个字符，留空恢复默认名称。启动参数 name 和小组件名称只在本次打开时优先显示。更改名称不会影响账目。</p>`+btn('setName','保存名称','primary'))
+  beginDraft('name',()=>cleanName($('displayName').value),saveName)
+}
+function saveName(){
+  const displayName=cleanName($('displayName').value)
+  return lock(()=>commit({...db,displayName},'名称已更新',()=>{options.override=''}))
+}
+function goMonth(m) {
+  if(!L.monthOK(m)) return
+  if(month!==m){
+    for(const tab of ['账本','统计','日历'])tabViews.delete(tab)
+  }
+  month=m;day=m===L.date().slice(0,7)?L.date():m+'-01';limit=60;resultLimit=60;pick='';query=''
+}
+// 加号是独立的记账操作，选中框只在四个页面之间移动。
+const nav=$('nav'), slots=['账本','统计','日历','设置']
+$('compose').innerHTML=btn('add',icon('加',28),'plus','记一笔')
+nav.innerHTML=slots.map(p=>btn('tab:'+p,icon(p,24)+p,'tab')).join('')
+const rails=new WeakMap()
+let scrub=null, suppressClick=null
+// 选中项由页面状态决定，拖动预览只更新高亮和位置，松手后才提交。
+function markSelection(control,action){
+  let state=rails.get(control)
+  if(!state){
+    const items=Array.from(control.querySelectorAll('button'))
+    if(!items.length)return
+    const lens=document.createElement('i')
+    lens.className='lens';lens.setAttribute('aria-hidden','true')
+    if(control===nav)lens.id='tabLens'
+    lens.append(document.createElement('i'))
+    control.prepend(lens)
+    control.classList.add('rail')
+    control.style.setProperty('--count',items.length)
+    state={items,lens,index:-1}
+    rails.set(control,state)
+  }
+  const {items,lens,index:previous}=state
+  const index=items.findIndex(b=>action?b.dataset.act===action:b.classList.contains('on'))
+  if(index<0)return
+  state.index=index
+  items.forEach((b,i)=>{
+    if(control===nav)b.setAttribute('aria-current',index===i?'page':'false')
+    else{
+      b.classList.toggle('on',index===i)
+      b.setAttribute('aria-pressed',String(index===i))
+    }
+  })
+  if(previous>=0&&index!==previous&&!control.classList.contains('scrubbing')){
+    const shape=lens.firstElementChild
+    shape.getAnimations().forEach(a=>a.cancel())
+    motion(shape,[{transform:'scale(1)'},{transform:'scale(1.24,.94)',offset:.35},
+      {transform:'scale(.98,1.018)',offset:.78},{transform:'scale(1)'}],330,'ease-out')
+  }
+  positionLens(state,index)
+}
+function positionLens({items,lens},position){
+  lens.style.setProperty('--slot',position)
+  lens.style.setProperty('--stretch',Math.sin(Math.PI*position)**2)
+  const hot=Math.round(position)
+  items.forEach((b,i)=>b.classList.toggle('hot',i===hot))
+}
+function syncNav(){markSelection(nav,'tab:'+page)}
+function changePage(next){
+  if(!next||next===page)return
+  if(!undoRecord)clearNotice()
+  tabViews.set(page,{top:content.scrollTop,limit})
+  if(next==='设置')settingsMonth=month
+  const view=tabViews.get(next)
+  page=next;limit=view?.limit??60;paint(true)
+  content.scrollTop=view?.top??0
+  motion(content,[{opacity:.65},{opacity:1}],148)
+}
+document.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||e.button!==0||busy||scrub)return
+  suppressClick=null
+  const target=e.target.closest('.rail button,.webSwitch')
+  if(!target)return
+  const control=target.closest('.rail')||target
+  const state=rails.get(control)
+  const bounds=control.getBoundingClientRect()
+  const start=state?state.items.indexOf(target):Number(target.checked)
+  const width=state?target.getBoundingClientRect().width:bounds.width-32
+  scrub={id:e.pointerId,x:e.clientX,y:e.clientY,control,state,start,width,bounds,tracking:false}
+  target.setPointerCapture(e.pointerId)
+  if(!state||start===state.index)control.classList.add('holding')
+})
+function railPosition(e){
+  const {x,start,width,state}=scrub
+  return Math.max(0,Math.min(state?state.items.length-1:1,start+(e.clientX-x)/width))
+}
+document.addEventListener('pointermove',e=>{
+  if(scrub?.id!==e.pointerId)return
+  const {state,control}=scrub
+  if(!scrub.tracking){
+    const dx=Math.abs(e.clientX-scrub.x),dy=Math.abs(e.clientY-scrub.y)
+    if(Math.max(dx,dy)<4)return
+    if(dy>dx){endScrub();return}
+    scrub.tracking=true
+    control.classList.add('scrubbing')
+    state?.lens.firstElementChild.getAnimations().forEach(a=>a.cancel())
+  }
+  const pos=railPosition(e)
+  if(state)positionLens(state,pos)
+  else control.style.setProperty('--switch-x',pos*20+'px')
+})
+function endScrub(e){
+  if(!scrub||e&&scrub.id!==e.pointerId)return
+  const {control,state,bounds,tracking}=scrub
+  const inside=e?.type==='pointerup'&&e.clientX>=bounds.left&&e.clientX<=bounds.right&&
+    e.clientY>=bounds.top-24&&e.clientY<=bounds.bottom+24
+  const dest=inside&&tracking&&!busy?Math.round(railPosition(e)):null
+  if(tracking||!inside)suppressClick=control
+  scrub=null
+  if(state){
+    if(dest!==null&&dest!==state.index){
+      if(control===nav)changePage(slots[dest])
+      else state.items[dest].click()
+    }
+    positionLens(state,state.index)
+  }else{
+    if(dest!==null&&!!dest!==control.checked)control.click()
+    control.style.removeProperty('--switch-x')
+  }
+  control.classList.remove('scrubbing','holding')
+}
+for(const type of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(type,endScrub)
+window.addEventListener('blur',()=>endScrub())
+window.addEventListener('resize',()=>endScrub())
+document.addEventListener('click',e=>{
+  if(suppressClick?.contains(e.target)&&e.detail>0){
+    e.stopPropagation();e.preventDefault();suppressClick=null
+  }
+},true)
+function damageBanner(){
+  if(!damaged)return ''
+  const action=repairable?btn('recoverDamage','核对后恢复本机账本','primary'):''
+  const explanation=repairable?'可核对后使用当前可读版本恢复。':'请重新打开账本检查；若仍不可恢复，请保留原文件并联系维护。'
+  const title=repairable?'账本只读 · 一份本机数据无法读取':'账本只读 · 本机数据状态无法核对'
+  const display=repairable?'当前显示的是可用版本，可能不是最新。':'当前画面保留先前读取的版本，尚不能确认磁盘内容。'
+  return '<section class="card" role="alert" aria-label="账本只读恢复"><div class="empty"><b>'+esc(title)+'</b><p class="hint">'+esc(display)+'记账、修改、导入和快照恢复均已停止；若本机可安全读取，仍可从设置导出。</p><p class="hint">'+esc(explanation)+'</p>'+action+'</div></section>'
+}
+function updateReadOnly(){
+  const compose=$('compose').querySelector('button')
+  if(compose){compose.disabled=!!damaged;compose.style.opacity=damaged?'0.55':''}
+  const blocked='[data-act="restore"],[data-act="rollback"],[data-act="rename"],[data-act="privacy"],[data-act="add"],[data-act="in"],[data-act="out"],[data-act^="addDay:"],[data-act="widgetAdd"]'
+  for(const el of content.querySelectorAll(blocked)){el.disabled=!!damaged;el.style.opacity=damaged?'0.55':''}
+}
+function paint(reset=false){
+  const prev=content.scrollTop
+  const focused=captureFocus(document.activeElement,frame)
+  document.title=titleName()
+  const logo='<i class="mark" aria-hidden="true"><i></i></i>'
+  $('top').innerHTML=`<div class="brand">${logo}<b>${esc(page==='账本'?titleName():page)}</b></div>
+    ${payload.preview?'<small>预览</small>':''}
+    ${page==='设置'?'':btn('months',month.slice(0,4)+'年'+name(month)+icon('下',14),'month')}
+    ${btn('exit',icon('关',17),'round','退出账本')}`
+  const rs=rows()
+  content.innerHTML=damageBanner()+(page==='统计'?stats(rs):page==='日历'?calendar(rs):page==='设置'?settings():home(rs))+'<div class="pad"></div>'
+  updateReadOnly()
+  updateControls(content)
+  syncNav()
+  content.scrollTop=reset?0:prev
+  if(focused&&!focused.node.isConnected&&shade.hidden)focusTracked(focused,frame,currentTabButton())
+}
+
+function months() {
+  const cap=L.date().slice(0,7)
+  sheet(header('选择月份')+`<div class="row year">${btn('year:-1',icon('左'),'round','上一年')}<b>${year} 年</b>${btn('year:1',icon('右'),'round','下一年')}</div><div class="months">${Array.from({length:12},(_,i)=>btn('month:'+year+'-'+L.pad(i+1),i+1+'月',month===year+'-'+L.pad(i+1)?'chosen':'')).join('')}</div>`+btn('month:'+cap,'回到本月','primary'))
+}
+function budgetSheet(m=page==='设置'?settingsMonth||month:month) {
+  const prev=db.budgets[shift(m,-1)]
+  const choose=page==='设置'?`<label class="budgetMonth row">预算月份<input type="month" id="budgetMonth" aria-label="预算月份" value="${m}" min="1900-01" max="2199-12"></label>`:''
+  sheet(header(choose?'月预算':m.slice(0,4)+' 年 '+name(m)+'预算')+choose+`<label class="budgetInput">¥<input id="cap" inputmode="decimal" maxlength="12" placeholder="0" aria-label="月预算" value="${db.budgets[m]?L.amount(db.budgets[m],false).replace(/\.00$/,''):''}"></label>
+    <p class="hint">仅计算当月支出，收入不会抵扣。填 0 可取消当月预算。</p>`+(prev?btn('reuse','沿用上月 '+esc(budgetMoney(prev)),'reuse'):'')+btn('setCap','保存预算','primary'))
+  beginDraft('budget',()=>amountSignature($('cap').value),()=>saveBudget(),{month:m})
+}
+function saveBudget(nextMonth){
+  // Lock reads/writes to the old form's actual month, even if the native
+  // month input just offered a new selection.
+  const m=draftForm?.kind==='budget'?draftForm.month:$('budgetMonth')?.value??month
+  if(!L.monthOK(m))return notify('请选择预算月份')
+  const n=L.cents($('cap').value)
+  if(n===null)return notify('请输入金额，最多两位小数')
+  const budgets={...db.budgets};if(n)budgets[m]=n;else delete budgets[m]
+  return lock(async()=>{
+    await commit({...db,budgets},n?'已更新月预算':'已取消当月预算',()=>{if(page==='设置')settingsMonth=m})
+    if(nextMonth)budgetSheet(nextMonth)
+  })
+}
+function selectBudgetMonth(next){
+  if(draftForm?.kind!=='budget')return
+  const current=draftForm.month
+  if(busy||!$('confirm').hidden||!L.monthOK(next)||next===current){$('budgetMonth').value=current;return}
+  $('budgetMonth').value=current
+  if(isDraftDirty())askDraft(()=>budgetSheet(next),()=>saveBudget(next))
+  else budgetSheet(next)
+}
+function filterSheet(c) {
+  pick=c||'';query='';resultLimit=60
+  sheet(header(c?c+' · '+name(month)+(kind==='out'?'支出':'收入'):'搜索'+name(month)+'明细')+
+    (!c?`<label class="find">${icon('搜索')}<input id="q" type="search" placeholder="备注、分类、账户或金额" maxlength="100"></label>`:'')+'<div id="matches"></div>','results')
+  matches();if(!c)$('q').focus({preventScroll:true})
+}
+function matches(){
+  const rs=rows().filter(r=>pick?r.cat===pick&&r.type===kind:[r.note,r.cat,r.account,L.amount(r.sum,false)].some(v=>v.toLowerCase().includes(query.toLowerCase())))
+  const s=L.stats(rs)
+  const focused=captureFocus(document.activeElement,$('matches'))
+  $('matches').innerHTML=`<p class="dim">${rs.length} 笔　支 ${int(s.out)}　收 ${int(s.inc)}</p>`+list(rs,'没有符合条件的记录',false,resultLimit)
+  if(focused&&!focusTracked(focused,$('matches')))focusTracked(null,dialog,dialog)
+}
+function keypad() {
+  return `<div class="keys">${['1','2','3','4','5','6','7','8','9','.','0','del'].map(k=>btn('key:'+k,k==='del'?icon('退',24):k,'',k==='del'?'退格':k)).join('')}</div>`
+}
+function entry(r,opt={}) {
+  const now=new Date(),type=opt.type==='in'?'in':'out'
+  const today=L.date(),contextDay=page==='日历'?day:month===today.slice(0,7)?today:month+'-01'
+  const defaultAccount=(db.rows[0]&&db.rows[0].account)||'微信'
+  editing=r?{...r}:{
+    id:'',day:opt.day||contextDay,
+    time:L.pad(now.getHours())+':'+L.pad(now.getMinutes()),type,
+    cat:opt.cat||L.categories(type)[0],account:opt.account||defaultAccount,note:opt.note||''
+  }
+  raw=r?L.amount(r.sum,false).replace(/\.00$/,''):opt.value||''
+  // Existing amounts are preserved until the first deliberate keypad edit.
+  // New entries (including shortcut prefills) use the existing append behavior.
+  replaceAmountOnInput=!!r
+  sheet(`<div class="row entryTop">${closeBtn()}<div class="seg" id="type" role="group" aria-label="收支类型"></div>${r?btn('remove',icon('删',18),'round warn','删除记录'):'<div style="width:44px"></div>'}</div>
+  <div class="amount num"><span>¥</span><output id="digits"></output>${btn('clear','清空','clear')}</div>
+  <div id="cats"></div>
+  <div class="fields"><label class="note">${icon('笔记',17)}<input id="note" type="text" maxlength="100" placeholder="备注" enterkeyhint="done" value="${esc(editing.note)}"></label>
+  <label class="choice">${icon('账户',16)}<span id="acct">${editing.account}</span><select id="account" aria-label="账户">${L.accounts.map(a=>`<option ${a===editing.account?'selected':''}>${a}</option>`).join('')}</select></label>
+  <label class="choice">${icon('日历',16)}<span id="daytext"></span><input id="date" aria-label="日期" type="date" min="1900-01-01" max="2199-12-31" value="${editing.day}"></label></div>
+  ${keypad()}${btn('save',r?'保存修改':'保存','primary')}`,'entry')
+  refreshEntry();digits()
+  const readDraft=()=>({
+    amount:amountSignature(raw),type:editing.type,cat:editing.cat,
+    day:$('date').value,account:$('account').value,note:$('note').value.trim()
+  })
+  // On a new blank entry, changing type and its automatic first category
+  // does not create a substantive draft. Keep user-entered/prefilled values
+  // protected, including any non-default date/account. A calendar-opened
+  // date is context, whereas an explicit shortcut date is prefilled data.
+  const defaultDay=opt.prefilledDay?contextDay:editing.day
+  beginDraft('entry',readDraft,save,r?{}:{changed:value=>
+    value.amount!==''||value.note!==''||value.cat!==L.categories(value.type)[0]||
+    value.day!==defaultDay||value.account!==defaultAccount})
+}
+function refreshEntry(){
+  const t=editing.type
+  if(!$('type').childElementCount)$('type').innerHTML=['out','in'].map(k=>btn('type:'+k,k==='out'?'支出':'收入')).join('')
+  markSelection($('type'),'type:'+t)
+  const focused=captureFocus(document.activeElement,$('cats'))
+  $('cats').innerHTML=L.categories(t).map(c=>btn('choose:'+c,badge(c)+(c===editing.cat?'<i class="categoryCheck" aria-hidden="true">'+icon('对',12)+'</i>':'')+c,c===editing.cat?'selected':'')).join('')
+  for(const b of $('cats').children)b.setAttribute('aria-pressed',String(b.classList.contains('selected')))
+  if(focused&&!focusTracked(focused,$('cats')))focusTracked(null,dialog,dialog)
+  $('acct').textContent=editing.account
+  $('daytext').textContent=editing.day===L.date()?'今天':editing.day.slice(0,4)===L.date().slice(0,4)?editing.day.slice(5).replace('-','/'):editing.day.replace(/-/g,'/')
+}
+function digits(){
+  const out=$('digits');out.textContent=raw||'0.00';out.className=raw?'':'faint'
+  out.style.fontSize='min('+Math.min(44,399/(raw.length||4))+'px,'+(96/Math.max(8,raw.length))+'vw)'
+  dialog.querySelector('button[data-act="save"]').classList.toggle('pale',!L.cents(raw))
+}
+function key(k){
+  if(k==='del'){
+    replaceAmountOnInput=false
+    raw=raw.slice(0,-1)
+  }else if(k==='.'){
+    const base=replaceAmountOnInput?'':raw
+    if(!base.includes('.')){raw=(base||'0')+'.';replaceAmountOnInput=false}
+  }else if(/^\d$/.test(k)){
+    const base=replaceAmountOnInput?'':raw
+    const next=(base==='0'?'':base)+k
+    if(L.cents(next)!==null){raw=next;replaceAmountOnInput=false}
+  }
+  digits()
+}
+async function request(data){
+  if(damaged&&['save','restore','rollback','import'].includes(data.op))throw Error(damagedMessage)
+  if(demo){
+    if(data.op==='recover')throw Error('预览不恢复本机账本。')
+    if(data.op==='save')return {revision:db.revision+1}
+    if(data.op==='rollbackInfo')return {recovery:demoRollback?.info||null}
+    if(data.op==='restore'||data.op==='rollback'){
+      L.check(data.revision===db.revision,'数据已更新，请重新打开账本。')
+      const source=data.op==='restore'?data.data:demoRollback?.info.id===data.rollbackId?demoRollback.book:null
+      L.check(source,'恢复前快照已变化，请重新查看。')
+      const incoming=L.validate(source)
+      const next=L.validate(JSON.parse(JSON.stringify({...db,rows:incoming.rows,budgets:incoming.budgets,revision:db.revision+1})))
+      demoRollback={info:{id:'preview-'+(++demoSequence),time:Date.now(),revision:db.revision,rows:db.rows.length},book:JSON.parse(JSON.stringify(db))}
+      return {db:next,recovery:demoRollback.info,recoveryUnavailable:false}
+    }
+    if(data.op==='backup'||data.op==='csv'){
+      if(payload.preview)return {sent:false,preview:true}
+      const csv=data.op==='csv', blob=new Blob([csv?L.csv(db):JSON.stringify(db)],{type:csv?'text/csv':'application/json'})
+      const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=titleName()+'-预览.'+(csv?'csv':'json')
+      a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+      return {sent:true}
+    }
+  }
+  const reply=await window.webkit.messageHandlers.ledger.postMessage(JSON.stringify(data))
+  const result=JSON.parse(reply)
+  if(result.error){
+    if(result.damaged){
+      damaged=true;repairable=!!result.repairable&&!payload.preview
+      // Never close an edited draft because the disk failed. The banner stays
+      // present behind it and ordinary mutations remain blocked.
+      paint()
+    }
+    throw Error(result.error)
+  }
+  return result
+}
+
+async function lock(fn) {
+  if(busy)return
+  busy=true;document.body.classList.add('busy')
+  try{await fn()}catch(e){notify(e.message||String(e),TOAST_MS.error)}
+  finally{busy=false;document.body.classList.remove('busy')}
+}
+async function commit(next,message,after,undo) {
+  L.validate(next)
+  const reply=await request({op:'save',data:next,revision:db.revision})
+  next.revision=reply.revision;db=next
+  if(!shade.hidden)close()
+  if(after)after()
+  paint(page!=='设置')
+  notify(message,undo?TOAST_MS.undo:TOAST_MS.normal,undo)
+}
+function undoSave(){
+  const last=undoRecord
+  if(!last||last.revision!==db.revision||(!shade.hidden&&!dismissMotion)||!$('confirm').hidden)return clearNotice()
+  const data=last.previous?db.rows.map(r=>r.id===last.id?last.previous:r):db.rows.filter(r=>r.id!==last.id)
+  clearNotice()
+  return lock(()=>commit({...db,rows:data},last.previous?'已撤销修改':'已撤销记账',()=>{
+    if(last.previous){
+      goMonth(last.previous.day.slice(0,7));day=last.previous.day
+      if(page==='统计')kind=last.previous.type
+    }
+  }))
+}
+function save() {
+  const n=L.cents(raw)
+  if(!n)return notify('请输入大于 0 的金额')
+  const isNew=!editing.id, d=$('date').value
+  if(!L.dayOK(d))return notify('请选择正确的日期')
+  const r={...editing,day:d,account:$('account').value,note:$('note').value.trim(),sum:n}
+  if(isNew)r.id=Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,11)
+  const data=isNew?[r,...db.rows]:db.rows.map(v=>v.id===r.id?r:v)
+  const undo={id:r.id,previous:isNew?null:db.rows.find(v=>v.id===r.id)}
+  return lock(()=>commit({...db,rows:data},(isNew?'已记':'已修改')+' · '+r.cat+' '+(r.type==='out'?'支出 ':'收入 ')+cash(n),()=>{
+    goMonth(r.day.slice(0,7));day=r.day
+    if(page==='设置')page='账本'
+    if(page==='统计')kind=r.type
+  },undo))
+}
+async function commitRestoration(operation,message) {
+  const before=db
+  const reply=await request({...operation,revision:before.revision})
+  // Only a dedicated native restore/rollback receipt may update the UI.
+  // If the receipt is lost or different, require a new read before another attempt.
+  let next
+  try {
+    next=L.validate(reply.db)
+    L.check(next.revision===before.revision+1&&next.privateWidget===before.privateWidget&&next.displayName===before.displayName)
+    if(operation.op==='recover'){
+      L.check(reply.damaged===false&&reply.repairable===false&&JSON.stringify(next)===JSON.stringify({...before,revision:before.revision+1}))
+    }
+  } catch { throw Error('恢复回执无法核对，请重新打开账本后检查，不要重复恢复。') }
+  db=next
+  if(operation.op==='recover'){damaged=false;repairable=false}
+  recoveryInfo=reply.recovery||null;recoveryUnavailable=!!reply.recoveryUnavailable
+  if(!shade.hidden)close()
+  tabViews.clear()
+  goMonth(L.date().slice(0,7));page='账本'
+  paint(true)
+  notify(message+(recoveryUnavailable?'，快照列表暂无法读取':''))
+}
+function previewImport(book) {
+  const v=L.validate(book),totals=L.stats(v.rows)
+  const hint=payload.preview?'这是示例备份，不会读取或替换正式账本。':'将替换现有 '+db.rows.length+' 笔账目和全部预算。'
+  ask('恢复 '+v.rows.length+' 笔记录？','支出 '+cash(totals.out)+'，收入 '+cash(totals.inc)+'。'+hint+'\n'+'先保存当前账本的恢复前快照，保存失败则不替换。保留名称及隐藏金额设置。\n'+exportStatus(),'替换账目与预算',()=>lock(()=>commitRestoration({op:'restore',data:v},'已恢复备份')))
+}
+function confirmDamagedRecovery(){
+  if(!damaged||!repairable||payload.preview)return notify('当前没有可安全恢复的单份损坏账本。')
+  const mask=db.privateWidget?'恢复后小组件继续隐藏金额。':'恢复后小组件按可用版本设置重新显示金额。'
+  ask('恢复本机账本？','使用当前可读版本（r'+db.revision+'，'+db.rows.length+' 笔记录）重新建立损坏的副本。损坏版本可能有尚未恢复的新增记录。\n先逐字节归档坏文件，并保存可读版本的独立回滚快照。两份保护校验通过后才开始替换；如恢复核对失败，请重新打开检查，不要重复恢复。'+mask,'确认恢复',()=>lock(()=>commitRestoration({op:'recover'},'已恢复本机账本')))
+}
+async function previewRollback(){
+  const reply=await request({op:'rollbackInfo',revision:db.revision})
+  recoveryInfo=reply.recovery||null;recoveryUnavailable=false
+  if(!recoveryInfo){paint();return notify('没有可用的恢复前快照。')}
+  const snapshot={...recoveryInfo}
+  ask('恢复前快照','快照含 '+snapshot.rows+' 笔记录（r'+snapshot.revision+'）。将替换现有 '+db.rows.length+' 笔账目和全部预算。\n'+'先为当前账本另建快照，保留名称及隐藏金额设置。','恢复此版本',()=>lock(()=>commitRestoration({op:'rollback',rollbackId:snapshot.id},'已恢复快照')))
+}
+function importFile(file) {
+  if(!file||busy||!demo||payload.preview)return
+  lock(async()=>{
+    L.check(file.size<=25000000,'备份文件过大，请选择 25 MB 以内的 JSON 文件')
+    previewImport(JSON.parse((await file.text()).replace(/^\ufeff/,'')))
+  })
+}
+
+function help() {
+  sheet(header('使用帮助')+`<article><b>快速记账</b><p>轻点右下角的加号，选分类、输金额、保存。点已有记录可修改或删除。跨月补记请核对日期。</p>
+  <b>手势操作</b><p>底栏、收支类型、外观和小组件尺寸都可以左右滑动。下拉弹窗并松手后尝试关闭；有未保存的修改时可保存、放弃或继续编辑。保存后可在提示条上点「撤销」，提示最多保留 7 秒。打开其他操作或有新提示时仍会按原规则提前结束。</p>
+  <b>月预算与统计</b><p>点首页月预算设置当月金额，或在设置里的月预算选择其他月份。统计页点分类突出对应扇区，再点一次恢复总额，点右侧箭头查看明细。</p>
+  <b>桌面入口</b><p>小号轻点记账。中号和大号图表点圆环改预算，点柱状图看近 7 天支出。大号小票显示今天最近 4 笔，超大号显示更多。点票头记账、点预算改额度、点明细看统计、点条码看近 7 天。</p>
+  <b>数据与备份</b><p>账本只保存在本机。请定期导出 JSON 到其他位置，CSV 仅用于查看。小组件隐藏金额不等于加密。</p></article>`)
+}
+document.addEventListener('click',e=>{
+  if(busy)return
+  const el=e.target.closest('[data-act]')
+  if(!el) {if(e.target===shade)requestDismiss();return}
+  const [a,v]=el.dataset.act.split(':')
+  if(shade.hidden&&frame.contains(el))actionOrigin=el
+  if(!$('confirm').hidden&&a!=='cancel'&&a!=='confirm'&&a!=='saveDraft')return
+  if(damaged&&['add','in','out','addDay','widgetAdd','setCap','setName','save','saveDraft','remove','undo','restore','rollback'].includes(a))return notify(damagedMessage,TOAST_MS.error)
+  switch(a){
+    case 'exit': if(!shade.hidden){requestDismiss();break}if(!demo)lock(()=>request({op:'close'}));else notify('这是独立预览，可以直接关闭页面');break
+    case 'rename':renameSheet();break
+    case 'setName': saveName();break
+    case 'cancel': answer(false);break
+    case 'confirm': answer(true);break
+    case 'saveDraft': answer('save');break
+    case 'undo': undoSave();break
+    case 'appearance': lock(()=>chooseAppearance(v));break
+    case 'tab':
+      if(page===v){content.scrollTo({top:0,behavior:reduceMotion.matches?'instant':'smooth'});break}
+      changePage(v)
+      break
+    case 'close': requestDismiss();break
+    case 'keyboardDone': hideKeyboard();break
+    case 'months': year=+month.slice(0,4);months();break
+    case 'year': year=Math.min(2199,Math.max(1900,year+Number(v)));months();break
+    case 'month': goMonth(v);close();paint(true);break
+    case 'stats':
+      if(kind!==v){
+        kind=v;limit=60
+        markSelection($('statPicker'),'stats:'+kind)
+        $('statView').innerHTML=statsBody(rows())
+        $('statReadout').textContent=$('statView').querySelector('.breakdown')?.getAttribute('aria-label')||$('statView').querySelector('.empty')?.innerText||''
+        content.scrollTop=0
+        motion($('statView'),[{opacity:.68},{opacity:1}],160)
+      }
+      break
+    case 'day': day=v;limit=60;paint();break
+    case 'highlight': highlightCategory(v);break
+    case 'cat': filterSheet(v);break
+    case 'search': filterSheet();break
+    case 'more': if(!shade.hidden&&!dismissMotion&&$('matches')){resultLimit+=60;matches()}else{limit+=60;paint()}break
+    case 'budget': budgetSheet();break
+    case 'reuse': $('cap').value=L.amount(db.budgets[shift($('budgetMonth')?.value||month,-1)],false).replace(/\.00$/,'');break
+    case 'setCap': saveBudget();break
+    case 'add': entry(null);break
+    case 'in': case 'out':entry(null,{type:a});break
+    case 'addDay':entry(null,{day:v});break
+    case 'week':weekSheet();break
+    case 'weekday':weekSheet(v);break
+    case 'size':widgetSheet(v);break
+    case 'largeStyle':lock(()=>chooseLargeStyle(v));break
+    case 'layout':ticketLayout=v;widgetSheet('extra');break
+    case 'widgetAdd':entry(null,{day:L.date()});break
+    case 'widgetBudget':budgetSheet(L.date().slice(0,7));break
+    case 'widgetStats':close();goMonth(L.date().slice(0,7));page='统计';kind='out';paint(true);break
+    case 'edit': entry(db.rows.find(r=>r.id===v));break
+    case 'type': if(editing.type!==v){editing.type=v;editing.cat=L.categories(v)[0];refreshEntry()}break
+    case 'choose': editing.cat=v;refreshEntry();break
+    case 'key': key(v);break
+    case 'clear': raw='';replaceAmountOnInput=false;digits();break
+    case 'save': save();break
+    case 'remove': {
+      const r=editing
+      ask('删除这笔记录？',r.day+' · '+r.cat+' · '+cash(r.sum)+(isDraftDirty()?'\n当前未保存的修改也会丢弃。':''),'删除',()=>lock(()=>commit({...db,rows:db.rows.filter(x=>x.id!==r.id)},'已删除记录')))
+      break
+    }
+    case 'backup':case 'csv':lock(async()=>{
+      const r=await request({op:a,revision:db.revision})
+      if(a==='backup'&&r.sent&&r.lastExport){
+        lastExport=r.lastExport
+        $('backupHint').textContent=exportStatus()
+      }
+      notify(r.preview?'预览不生成实际文件':r.sent?(demo?'已生成示例文件':'已导出文件'):'已取消导出')
+    });break
+    case 'restore':
+      if(demo&&payload.preview)lock(()=>previewImport(JSON.parse(JSON.stringify(initial))))
+      else if(demo){$('file').value='';$('file').click()}
+      else lock(async()=>{const reply=await request({op:'import'});if(reply.book)previewImport(reply.book)})
+      break
+    case 'rollback': lock(previewRollback);break
+    case 'recoverDamage': confirmDamagedRecovery();break
+    case 'help': help();break
+  }
+})
+document.addEventListener('input',e=>{
+  if(e.target.id==='q'){query=e.target.value.trim();resultLimit=60;matches()}
+})
+document.addEventListener('change',e=>{
+  const id=e.target.id,v=e.target.value
+  if(e.target.dataset.act==='privacy'){
+    const el=e.target
+    if(busy||damaged){el.checked=db.privateWidget;if(damaged)notify(damagedMessage,TOAST_MS.error);return}
+    lock(async()=>{
+      const next={...db,privateWidget:el.checked}
+      try{
+        const result=await request({op:'save',data:next,revision:db.revision})
+        db={...next,revision:result.revision}
+        el.closest('label').firstElementChild.outerHTML=icon(db.privateWidget?'隐藏':'显示',21)
+        $('backupHint').textContent=exportStatus()
+      }finally{el.checked=db.privateWidget}
+    })
+  }
+  if(id==='file')importFile(e.target.files[0])
+  if(id==='budgetMonth')selectBudgetMonth(v)
+  if(id==='account'){editing.account=v;refreshEntry()}
+  if(id==='date'&&L.dayOK(v)){editing.day=v;refreshEntry()}
+})
+document.addEventListener('keydown',e=>{
+  if(e.isComposing)return
+  if(keepTabInModal(e)||busy)return
+  if(!$('confirm').hidden){if(e.key==='Escape'){e.preventDefault();answer(false)}return}
+  if(e.key==='Escape'){if(!shade.hidden){e.preventDefault();requestDismiss()}return}
+  const rail=e.target.closest('.rail')
+  if(rail&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){
+    const {items}=rails.get(rail)
+    const next=items[items.indexOf(e.target)+(e.key==='ArrowLeft'?-1:1)]
+    e.preventDefault()
+    if(next){next.focus({preventScroll:true});next.click()}
+    return
+  }
+  if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT'){
+    if(e.key==='Enter'&&isEditor(e.target)){e.preventDefault();hideKeyboard()}
+  }else if($('digits')&&e.target.tagName!=='BUTTON'){
+    if(/^[0-9.]$/.test(e.key))key(e.key)
+    if(e.key==='Backspace')key('del')
+    if(e.key==='Enter'){e.preventDefault();save()}
+  }
+})
+applyAppearance()
+if(options.month&&L.monthOK(options.month))goMonth(options.month)
+if(options.scene==='stats')page='统计'
+if(options.scene==='calendar')page='日历'
+if(options.scene==='settings')page='设置'
+paint(true)
+queueViewportLayout()
+if(options.add&&!damaged)entry(null,options)
+else if(options.add&&damaged)notify(damagedMessage,TOAST_MS.error)
+else if(options.scene==='budget')budgetSheet()
+else if(options.scene==='week')weekSheet()
+}
+
+
+const payload=/*@payload*/
+start(Ledger(),payload.db,payload.opts,payload.demo,payload.damaged)
+window.ledgerReady=!!document.querySelector('#nav button')
+</script></body></html>
