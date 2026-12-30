@@ -69,6 +69,7 @@ let repairable=!!payload.repairable&&!payload.preview
 const damagedMessage='当前账本只读，请先核对可用记录，再选择本机恢复。'
 let day=L.date(),year,editing,raw='',busy=false,tid,overlayAction=null
 let replaceAmountOnInput=false
+let pendingWidget=null, renderedDay=L.date()
 // Session-only view state. Never persist UI navigation in the ledger.
 const tabViews=new Map()
 let resultLimit=60
@@ -322,15 +323,17 @@ function close(progress=0){
   dialog.getAnimations().forEach(a=>a.cancel())
   veil.getAnimations().forEach(a=>a.cancel())
   if(dialog.contains(document.activeElement))document.activeElement.blur()
-  $('frame').inert=false;shade.inert=true;overlayAction=null;overlaySaveAction=null
+  frame.inert=!!pendingWidget;shade.inert=true;overlayAction=null;overlaySaveAction=null
   const duration=Math.round(272-120*Math.min(1,progress))
   const done=()=>{
     shade.hidden=true;dialog.innerHTML='';dialog.style.transform=''
     veil.style.opacity=''
     dismissMotion=null
-    focusTracked(origin,frame,currentTabButton())
+    frame.inert=false
+    if(!pendingWidget)focusTracked(origin,frame,currentTabButton())
     origin=null
     queueViewportLayout()
+    flushWidget()
   }
   motion(veil,[{opacity},{opacity:0}],duration,'ease-out')
   dismissMotion=motion(dialog,[{transform},{transform:'translate3d(0,100%,0)'}],duration,
@@ -883,6 +886,7 @@ function updateReadOnly(){
   for(const el of content.querySelectorAll(blocked)){el.disabled=!!damaged;el.style.opacity=damaged?'0.55':''}
 }
 function paint(reset=false){
+  renderedDay=L.date()
   const prev=content.scrollTop
   const focused=captureFocus(document.activeElement,frame)
   document.title=titleName()
@@ -1015,6 +1019,7 @@ function key(k){
 async function request(data){
   if(damaged&&['save','restore','rollback','import'].includes(data.op))throw Error(damagedMessage)
   if(demo){
+    if(data.op==='widgetRefresh')return {damaged,repairable}
     if(data.op==='recover')throw Error('预览不恢复本机账本。')
     if(data.op==='save')return {revision:db.revision+1}
     if(data.op==='rollbackInfo')return {recovery:demoRollback?.info||null}
@@ -1053,7 +1058,7 @@ async function lock(fn) {
   if(busy)return
   busy=true;document.body.classList.add('busy')
   try{await fn()}catch(e){notify(e.message||String(e),TOAST_MS.error)}
-  finally{busy=false;document.body.classList.remove('busy')}
+  finally{busy=false;document.body.classList.remove('busy');flushWidget()}
 }
 async function commit(next,message,after,undo) {
   L.validate(next)
@@ -1273,6 +1278,58 @@ document.addEventListener('keydown',e=>{
     if(e.key==='Enter'){e.preventDefault();save()}
   }
 })
+// A widget tap supersedes a draft, never a save in progress. Both close()
+// and lock() drain the latest target when their current work has finished.
+window.ledgerWidgetLaunch=next=>{
+  pendingWidget=next
+  flushWidget()
+}
+function flushWidget(){
+  if(!pendingWidget||busy)return
+  if(dismissMotion){frame.inert=true;return}
+  if(!$('confirm').hidden)answer(false)
+  endScrub()
+  if(!shade.hidden){close();return}
+  const next=pendingWidget
+  pendingWidget=null
+  editing=null;raw='';replaceAmountOnInput=false
+  draftForm=null;beforeAsk=null;actionOrigin=null
+  preventSheetClick=false;suppressClick=null
+  clearNotice()
+  lock(async()=>{
+    const result=await request({op:'widgetRefresh',revision:db.revision,override:next.override})
+    if(result.db){
+      db=result.db
+      recoveryInfo=result.recovery
+      recoveryUnavailable=result.recoveryUnavailable
+      tabViews.clear()
+    }
+    const today=L.date(),m=today.slice(0,7)
+    const redraw=result.db||damaged!==result.damaged||repairable!==result.repairable||
+      renderedDay!==today||options.override!==next.override
+    damaged=result.damaged;repairable=result.repairable
+    options=next
+    if(!next.add&&(next.scene===''||next.scene==='stats')){
+      const target=next.scene==='stats'?'统计':'账本'
+      const reset=page!==target||month!==m
+      if(month!==m)goMonth(m)
+      if(reset&&target==='统计')kind='out'
+      page=target
+      if(reset||redraw)paint(reset)
+      return
+    }
+    if(redraw)paint()
+    if(pendingWidget)return
+    if(next.add)next.day=today
+    openLaunchSheet(next,m)
+  })
+}
+function openLaunchSheet(next,budgetMonth){
+  if(next.add&&!damaged)entry(null,next)
+  else if(next.add&&damaged)notify(damagedMessage,TOAST_MS.error)
+  else if(next.scene==='budget')budgetSheet(budgetMonth)
+  else if(next.scene==='week')weekSheet()
+}
 applyAppearance()
 if(options.month&&L.monthOK(options.month))goMonth(options.month)
 if(options.scene==='stats')page='统计'
@@ -1280,10 +1337,7 @@ if(options.scene==='calendar')page='日历'
 if(options.scene==='settings')page='设置'
 paint(true)
 queueViewportLayout()
-if(options.add&&!damaged)entry(null,options)
-else if(options.add&&damaged)notify(damagedMessage,TOAST_MS.error)
-else if(options.scene==='budget')budgetSheet()
-else if(options.scene==='week')weekSheet()
+openLaunchSheet(options)
 }
 
 

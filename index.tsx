@@ -9,6 +9,7 @@ type ExportReceipt = { revision: number, time: number }
 const receiptKey = "GlassLedger.lastJSONExport.v1"
 
 type Request = { op: "save", revision: number, data: Book }
+  | { op: "widgetRefresh", revision: number, override: string }
   | { op: "restore", revision: number, data: Book }
   | { op: "backup" | "csv" | "rollbackInfo", revision: number }
   | { op: "rollback", revision: number, rollbackId: string }
@@ -198,6 +199,26 @@ async function run() {
       return preview ? { book: sampleBook(L) } : pickBackup()
     }
     if (q.revision !== current.revision) throw Error("数据已更新，请重新打开账本。")
+    if (q.op === "widgetRefresh") {
+      // A different window may have committed a newer revision while this one was hidden.
+      const latest = store?.read()
+      if (latest) {
+        if (latest.db.revision < current.revision ||
+            (latest.db.revision === current.revision && JSON.stringify(latest.db) !== JSON.stringify(current))) {
+          damaged = true; repairable = false
+          throw Error("本机账本版本无法核对，请关闭后重新打开。")
+        }
+        current = latest.db
+        damaged = latest.damaged
+        repairable = latest.repairable
+      }
+      opts.override = cleanName(q.override)
+      if (current.revision === q.revision) return { damaged, repairable }
+      let recovery: RollbackInfo | null = null, recoveryUnavailable = false
+      try { recovery = await readRollbackInfo() }
+      catch { recoveryUnavailable = true }
+      return { db: current, damaged, repairable, recovery, recoveryUnavailable }
+    }
     if (q.op === "recover") return recoverLocal(q.revision)
     if (damaged && (q.op === "save" || q.op === "restore" || q.op === "rollback")) {
       throw Error(readOnlyMessage)
@@ -229,6 +250,32 @@ async function run() {
     }
     throw Error("无法识别的操作")
   }
+  // Keep just the latest target during startup or while the WebView bridge is busy.
+  let ready = false, delivering = false
+  let pending: ReturnType<typeof launchOptions> | undefined
+  async function deliverWidget() {
+    if (!ready || delivering) return
+    delivering = true
+    try {
+      while (ready && pending) {
+        const next = pending
+        pending = undefined
+        await web.evaluateJavaScript("window.ledgerWidgetLaunch(" + inlineJSON(next) + ");return true")
+      }
+    } catch {
+      if (ready) console.error("记账本未能接收小组件操作")
+    } finally { delivering = false }
+  }
+  const stopResume = Script.onResume(event => {
+    const params = event.queryParameters
+    // A plain foreground/resume is not a widget tap. Never replay the original
+    // shortcut input, or deliver a live widget action into a sample preview.
+    if (!params || (params.preview ?? "") !== (preview ? query.preview : "")) return
+    if (!["home", "add", "budget", "week", "stats"].includes(params.action)) return
+    if (Object.keys(params).some(key => !["action", "name", "preview"].includes(key))) return
+    pending = launchOptions(params, undefined, event.widgetParameter ?? "", DEFAULT_NAME)
+    void deliverWidget()
+  })
   try {
     await web.addScriptMessageHandler<string, string>("ledger", async raw => {
       try { return JSON.stringify(await handle(JSON.parse(raw))) }
@@ -262,9 +309,15 @@ async function run() {
       throw Error("界面加载失败，请检查脚本的页面和样式文件是否已同步完整。")
     }
     const shown = Navigation.present({ element: <Screen />, modalPresentationStyle: "fullScreen", swipeBackBehavior: "disabled", isModalInPresentation: true })
+    ready = true
+    void deliverWidget()
     console.log("LEDGER_READY")
     await shown
-  } finally { web.dispose() }
+  } finally {
+    ready = false
+    stopResume()
+    web.dispose()
+  }
 }
 
 run().then(() => Script.exit()).catch(async error => {
