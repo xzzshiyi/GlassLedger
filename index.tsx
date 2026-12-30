@@ -2,11 +2,29 @@ import { EnvironmentValuesReader, Intent, Navigation, Script, useEffect, useStat
 import type { DynamicTypeSize } from "scripting"
 import { bookStore, DEFAULT_NAME, L, readAppearance, saveAppearance, readLargeStyle, saveLargeStyle } from "./book"
 import type { Appearance, Book, LargeStyle } from "./book"
-import { cleanName, launchOptions } from "./ledger"
+import { cleanName, launchOptions, calendarPreference } from "./ledger"
 import { sampleBook } from "./sample"
 
 type ExportReceipt = { revision: number, time: number }
 const receiptKey = "GlassLedger.lastJSONExport.v1"
+
+const featureKey = "GlassLedger.features.v1"
+// Only the generated standalone preview has its own private preferences.
+// A sample launched inside the real script must never touch real settings.
+const previewPreferences = false
+type Features = Record<string, boolean>
+function readFeatures(): Features {
+  const value = Storage.get<Features>(featureKey)
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {}
+  return Object.fromEntries(Object.entries(value).filter(([k,v]) =>
+    /^[a-z][a-zA-Z]{0,31}$/.test(k) && typeof v === "boolean"))
+}
+
+const calendarKey = "GlassLedger.calendarPalette.v1"
+function readCalendarPreference() {
+  try { return calendarPreference(Storage.get(calendarKey)) }
+  catch { console.log("暂时无法读取日历配色"); return null }
+}
 
 type Request = { op: "save", revision: number, data: Book }
   | { op: "widgetRefresh", revision: number, override: string }
@@ -15,6 +33,8 @@ type Request = { op: "save", revision: number, data: Book }
   | { op: "rollback", revision: number, rollbackId: string }
   | { op: "recover", revision: number }
   | { op: "import" }
+  | { op: "feature", key: string, value: boolean }
+  | { op: "calendarPalette", value: unknown }
   | { op: "close" }
   | { op: "appearance", value: Appearance }
   | { op: "largeStyle", value: LargeStyle }
@@ -152,7 +172,10 @@ async function run() {
     return { db: current, recovery, recoveryUnavailable }
   }
   const web = new WebViewController({ ephemeral: true, settings: { bounces: false, allowsLinkPreview: false } })
-  const appearance = preview ? "system" : readAppearance()
+  let appearance: Appearance = "system"
+  if (!preview || previewPreferences) {
+    try { appearance = readAppearance() } catch { console.log("暂时无法读取界面外观") }
+  }
   let updateAppearance: ((value: Appearance) => void) | undefined
   let dismiss: (() => void) | undefined
   function LedgerView({ ledgerMode: mode, readingSize: size, raisedContrast: contrast }: {
@@ -175,6 +198,22 @@ async function run() {
     </EnvironmentValuesReader>
   }
   async function handle(q: Request) {
+    if (q.op === "feature") {
+      if (typeof q.key !== "string" || !/^[a-z][a-zA-Z]{0,31}$/.test(q.key) || typeof q.value !== "boolean")
+        throw Error("无效的功能设置")
+      if (!preview || previewPreferences) {
+        const values = q.key === "defaults" ? {} : { ...readFeatures(), [q.key]: q.value }
+        if (!Storage.set(featureKey, values)) throw Error("未能保存功能设置，请重试。")
+      }
+      return {}
+    }
+    if (q.op === "calendarPalette") {
+      const value = calendarPreference(q.value)
+      if (!value) throw Error("日历配色无效。")
+      if ((!preview || previewPreferences) && !Storage.set(calendarKey, value))
+        throw Error("未能保存日历配色，请重试。")
+      return {}
+    }
     if (q.op === "close") { dismiss?.(); return {} }
     if (q.op === "largeStyle") {
       if (!["auto","chart","receipt"].includes(q.value)) throw Error("无法识别的小组件样式")
@@ -186,7 +225,7 @@ async function run() {
     }
     if (q.op === "appearance") {
       if (!["light", "dark", "system"].includes(q.value)) throw Error("无法识别的外观")
-      if (!preview) saveAppearance(q.value)
+      if (!preview || previewPreferences) saveAppearance(q.value)
       updateAppearance?.(q.value)
       if (!preview) {
         try { Widget.reloadAll() } catch { /* 在下一次刷新时应用外观。 */ }
@@ -299,12 +338,17 @@ async function run() {
         return JSON.stringify({ error: error instanceof Error ? error.message : String(error), ...(damaged ? { damaged, repairable } : {}) })
       }
     })
+    const calendarPalette = !preview || previewPreferences ? readCalendarPreference() : null
     const lastExport = preview ? null : Storage.get<ExportReceipt>(receiptKey)
     const largeStyle = preview ? "auto" : readLargeStyle()
     let recovery: RollbackInfo | null = null, recoveryUnavailable = false
     try { recovery = await readRollbackInfo() }
     catch { recoveryUnavailable = true }
-    const loaded = await web.loadHTML(buildHTML({ ...state, opts, demo: false, preview, appearance, lastExport, largeStyle, recovery, recoveryUnavailable, appVersion: installedScriptVersion() }))
+    let features: Features = {}
+    if (!preview || previewPreferences) {
+      try { features = readFeatures() } catch { console.log("暂时无法读取功能设置") }
+    }
+    const loaded = await web.loadHTML(buildHTML({ ...state, features, opts, demo: false, preview, temporaryPreferences: preview && !previewPreferences, calendarPalette, appearance, lastExport, largeStyle, recovery, recoveryUnavailable, appVersion: installedScriptVersion() }))
     if (!loaded || !await web.evaluateJavaScript<boolean>("return window.ledgerReady === true")) {
       throw Error("界面加载失败，请检查脚本的页面和样式文件是否已同步完整。")
     }

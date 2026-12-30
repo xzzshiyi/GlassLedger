@@ -322,9 +322,25 @@ function launchOptions(params,shortcut,widget='',fallback='记账本') {
   const a={...inputs,...params}
   const override=cleanName(params?.name)||cleanName(params?.appName)||cleanName(inputs.name)||cleanName(inputs.appName)||widgetName(widget)
   return {...entryOptions(params,shortcut,L),override,fallback,
-    scene:['stats','budget','week','calendar','settings'].includes(a.action)?a.action:'',
+    scene:['stats','budget','week','calendar','settings','guide'].includes(a.action)?a.action:'',
     month:L.monthOK(a.month)?a.month:''}
 }
 
+// Only the active choice and one saved custom palette cross the settings bridge.
+function calendarPreference(value) {
+  function tone(v) {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+    const {cool,warm,strength}=v
+    const color=c=>typeof c==='string' && /^#[0-9a-fA-F]{6}$/.test(c)
+    if(!color(cool)||!color(warm)||!Number.isInteger(strength)||strength<15||strength>100)return null
+    return {cool:cool.toUpperCase(),warm:warm.toUpperCase(),strength}
+  }
+  if (!value || typeof value!=='object' || Array.isArray(value))return null
+  const saved=tone(value.saved), a=value.active
+  if(value.saved!=null&&!saved)return null
+  const active=Number.isInteger(a)&&a>=0&&a<4?a:a==='saved'&&saved?'saved':tone(a)
+  return active===null?null:{active,saved}
+}
+
 // 模块导出在内嵌页面中省略。
-export { Ledger, lastWeek, budgetState, budgetMoney, widgetModel, widgetColors, drawing, receipt, usesReceipt, cleanName, widgetName, launchOptions }
+export { Ledger, lastWeek, budgetState, budgetMoney, widgetModel, widgetColors, drawing, receipt, usesReceipt, cleanName, widgetName, launchOptions, calendarPreference }

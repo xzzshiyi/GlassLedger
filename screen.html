@@ -16,10 +16,21 @@
 </div>
 <script>
 /*@model*/
+// Only the generated offline preview can use browser-local preferences.
+function offlineRead(key){
+  try{return JSON.parse(localStorage.getItem('GlassLedgerPreview.'+key+'.v1'))}
+  catch{return null}
+}
+function offlineWrite(key,value){
+  try{localStorage.setItem('GlassLedgerPreview.'+key+'.v1',JSON.stringify(value))}
+  catch{throw Error('浏览器未能保存设置，请检查本地存储权限。')}
+}
 function start(L,initial,options,demo,damaged) {
 'use strict'
 // 自绘线条图标，无需下载字体或素材。
 const paths={
+  说明:'M12 3a9 9 0 100 18 9 9 0 100-18 M12 11v5 M12 8v.2',
+  撤回:'M9 5 3 11l6 6M4 11h10a7 7 0 0 1 7 7',
   system:'M12 3a9 9 0 100 18 9 9 0 000-18ZM12 3v18M15 6v12M18 8v8',
   light:'M16 12a4 4 0 11-8 0 4 4 0 018 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
   dark:'M20.8 14.7A9.5 9.5 0 019.3 3.2a9 9 0 1011.5 11.5Z',
@@ -65,7 +76,186 @@ function tint(cat) {return colors[Math.max(0,L.expense.includes(cat)?L.expense.i
 const icon=(s,w=21)=>`<svg aria-hidden="true" width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[s]||paths.其他}"/></svg>`
 const badge=c=>`<span class="badge" style="color:${tint(c)};background:${tint(c)}1c">${icon(c,22)}</span>`
 let db=initial,month=L.date().slice(0,7),page='账本',kind='out',pick='',query='',limit=60
+// Optional features register at independent extension points below.
+const modules=new Map()
+const storedFlags=payload.offlinePreferences?offlineRead('features'):payload.features
+let flags=Object.fromEntries(Object.entries(storedFlags||{}).filter(([k,v])=>
+  /^[a-z][a-zA-Z]{0,31}$/.test(k)&&typeof v==='boolean'))
+const enabled=key=>(modules.has(key)||layouts.has(key))&&flags[key]!==false
+// Keep the guide read-only. A reverted module must disappear from both views.
+const guideNotes={
+  "repeatEntry": [
+    "笔记",
+    "从旧记录快速填一笔",
+    "打开一笔已保存的记录，点「再记一笔」。新草稿沿用收支类型、分类、账户、金额和备注，日期和时间改为现在。首次输入数字会替换原金额，点「保存」后才会新增记录。",
+    "编辑页隐藏「再记一笔」，仍可用加号新增记录。"
+  ],
+  "undoDelete": [
+    "撤回",
+    "把误删的记录放回原处",
+    "确认删除后，在提示条消失前点「撤销」，最多有 7 秒。打开其他弹窗、收到新提示或从小组件跳转，都可能提前结束撤销。恢复的是上次保存的内容。",
+    "删除仍要确认，但删除后无法撤销。新增和修改的撤销不受影响。"
+  ],
+  "wideSearch": [
+    "搜索",
+    "跨月份、账户和收支类型查账",
+    "在「账本」点「搜索」，输入备注、分类、账户或金额。可查当月、近三月、当年或全部日期，再按收支和账户筛选。选中 1 月时，「近三月」包括上年 11 月、12 月和当年 1 月。",
+    "搜索只查当前选中的月份，保留关键词搜索。"
+  ],
+  "comparison": [
+    "统计",
+    "和上个月比较收支",
+    "在「统计」选择支出或收入，查看日均金额和变化最大的分类。本月从 1 日算到今天，上月取同期，天数不足时算到月末。查看过去的月份时，按两个完整月份比较。",
+    "隐藏月度对比和日均金额，保留分类排行与平均每笔金额。"
+  ],
+  "incomeCorners": [
+    "工资",
+    "在日期右上角看当天收入来源",
+    "收入沿用登记页的分类图标，工资用公文包。同一天有多类收入时，角标显示当天合计最高的一类，同额按登记页顺序。点日期看全部明细，点日历下的收入分类可逐个查看入账日。",
+    "恢复绿色菱形收入标记，隐藏分类快捷入口。"
+  ],
+  "expenseHeat": [
+    "日历",
+    "一眼看出哪几天花得多",
+    "打开「日历」查看每日支出。开启预算表情且当月设了预算时，笑脸表示未超日均，哭脸表示超出。其他时候按当月每日支出从低到高分五档蓝色，同额同色。点日期可看明细，收入不抵扣支出。",
+    "恢复支出圆点，隐藏热力图、预算表情和差额。收入标记由独立设置控制。"
+  ],
+  "budgetFaces": [
+    "预算",
+    "看看哪天超出了日均预算",
+    "打开「日历支出热力图」，在首页设置当月预算。月预算除以当月天数就是日均预算，按分向下取整。当天支出不超过日均显示笑脸，超出显示哭脸。没有支出或未设预算时不显示表情。",
+    "保留支出热力图，按当月支出高低显示蓝色深浅。"
+  ],
+  "integratedFaces": [
+    "日历",
+    "让日期方块直接露出笑脸或哭脸",
+    "开启日历支出热力图和日均预算表情，设置本月预算。日期下方的眼睛、嘴角和眼泪直接画在方块里，保留日期与选中边框。",
+    "恢复圆形表情，日均预算与热度分档不变。"
+  ],
+  "budgetGuide": [
+    "预算",
+    "按剩余天数分配本月预算",
+    "点首页预算卡片，设置本月预算。剩余额度按含今天在内的剩余天数平分，向下取整到分。例如还剩 120 元、3 天，每天可用 40 元。超支时显示超出金额。",
+    "隐藏每日可用金额和剩余天数，月预算与收支记录保持不变。"
+  ],
+  "fastMonth": [
+    "日历",
+    "重复查看同月明细时减少等待",
+    "在账本、统计和日历间切换时，重复使用所选月份已排好序的记录。换月或增删、修改记录后会重新排序。只在本次打开期间暂存结果。",
+    "每次查看都重新排序，金额和明细顺序不变。"
+  ],
+  "calendarPalette": [
+    "日历",
+    "为预算内和超预算分别选颜色",
+    "在「设置」的外观分区点「日历配色」。选择四套预设之一，或点色块输入颜色、拖动底色浓度。开启预算表情并设好月预算后，日历会显示对应的五档底色。",
+    "隐藏调色入口，恢复水蓝和珊瑚红。重新开启后继续使用上次配色。"
+  ],
+  "reading": [
+    "显示",
+    "看清长金额，减少小屏误触",
+    "明细金额使用等宽数字并靠右对齐，小屏上为长金额留出换行空间。搜索和清空等按钮更容易点中，搜索无结果时会显示调整建议。",
+    "恢复原来的排版和按钮尺寸，仍跟随系统文字大小。"
+  ]
+}
+const layouts=new Map()
+function layoutPanel(){
+  const rows=Array.from(layouts,([key,[name,help]])=>
+    '<label class="setting privacy layoutChoice"><span>'+esc(name)+'<small>'+esc(help)+'</small></span>'+
+    '<input type="checkbox" switch role="switch" class="'+('switch' in HTMLInputElement.prototype?'nativeSwitch':'webSwitch')+'" data-feature="'+key+'" '+(enabled(key)?'checked':'')+'></label>').join('')
+  sheet('<div class="row sheetHead"><h2>页面布局</h2>'+btn('features','功能管理','guideManage')+closeBtn()+'</div>'+
+    '<div class="card group">'+rows+'</div><p class="hint">关闭单项可恢复原来的布局。'+(payload.temporaryPreferences?'本次演示不保存布局。':'布局设置会保存在本机。')+'</p>','guide')
+}
+function featureHeading(){
+  return layouts.size?'<div class="row sheetHead"><h2>功能管理</h2>'+btn('layouts','页面布局','guideManage')+closeBtn()+'</div>':header('功能管理')
+}
+function featureGuide(selected){
+  const keys=Object.keys(guideNotes).filter(key=>modules.has(key))
+  const first=keys.includes(selected)?selected:keys[0]
+  const cards=keys.map(key=>{
+    const [symbol,summary,usage,off]=guideNotes[key]
+    const blocked=key==='budgetFaces'&&enabled('groupFeatures')&&!enabled('expenseHeat')
+    const on=!blocked&&enabled(key), open=key===first
+    return `<section class="guideItem">
+      <button type="button" class="guideTitle" data-act="guideItem:${key}" aria-expanded="${open}" aria-controls="guide-${key}">
+        <span class="guideSymbol">${icon(symbol,19)}</span>
+        <span class="guideName"><b>${esc(modules.get(key))}</b><small>${esc(summary)}</small></span>
+        <span class="guideState ${on?'on':''}">${blocked?'需热力图':on?'已开启':'已关闭'}</span>${icon('下',15)}
+      </button>
+      <div id="guide-${key}" class="guideText" ${open?'':'hidden'}>
+        <p>${esc(usage)}</p><p><b>关闭后</b>${esc(off)}</p>
+      </div>
+    </section>`
+  }).join('')
+  const manage=btn('features','功能管理','guideManage')
+  sheet('<div class="row sheetHead"><h2>功能说明</h2>'+manage+closeBtn()+'</div>'+
+    '<div class="card group guideList">'+cards+'</div>'+
+    '<p class="hint">点功能名称展开说明。'+(payload.temporaryPreferences?'本次演示不保存设置。':payload.preview?'下次打开会保留功能和布局开关，示例账目重新生成。':'可在「功能管理」中单独开关，已保存的账目会保留。')+'</p>','guide')
+  if(selected&&first)revealGuideItem(first,true)
+}
+function revealGuideItem(key,focus=false){
+  const body=$('guide-'+key)
+  if(!body)return
+  const row=body.parentElement, button=body.previousElementSibling
+  if(focus)button.focus({preventScroll:true})
+  const panel=dialog.getBoundingClientRect(),item=row.getBoundingClientRect()
+  const delta=Math.min(item.top-panel.top-12,Math.max(0,item.bottom-panel.bottom+16))
+  if(delta)dialog.scrollTop+=delta
+}
+function toggleGuideItem(key){
+  const body=$('guide-'+key)
+  if(!body)return
+  const expand=body.hidden
+  body.hidden=!expand
+  body.previousElementSibling.setAttribute('aria-expanded',String(expand))
+  if(expand)revealGuideItem(key)
+}
+function featureLine(key){
+  const label=modules.get(key)
+  const child=key==='budgetFaces'&&enabled('groupFeatures')
+  const blocked=child&&!enabled('expenseHeat')
+  const hint=child?'<small class="needsHeat" '+(blocked?'':'hidden')+'>需开启日历支出热力图</small>':''
+  const info=guideNotes[key]?btn('featureGuide:'+key,icon('说明',22),'featureInfo','查看'+label+'的说明'):''
+  const type='switch' in HTMLInputElement.prototype?'nativeSwitch':'webSwitch'
+  return '<div class="featureLine'+(child?' nestedFace':'')+'">'+info+
+    '<label class="setting privacy"><span>'+esc(label)+hint+'</span><input type="checkbox" switch role="switch" data-feature="'+key+'" class="'+type+'" '+
+      (blocked?'disabled ':'')+(enabled(key)?'checked':'')+'></label></div>'
+}
+function syncFaceControl(){
+  const face=dialog.querySelector('[data-feature="budgetFaces"]')
+  if(!face)return
+  face.disabled=!enabled('expenseHeat')
+  face.closest('.featureLine').querySelector('.needsHeat').hidden=!face.disabled
+}
+function featureGroups(){
+  if(!enabled('groupFeatures'))return '<div class="card group">'+Array.from(modules.keys(),featureLine).join('')+'</div>'
+  const remaining=new Set(modules.keys())
+  const group=(name,items)=>{
+    const keys=items.filter(key=>remaining.delete(key))
+    return !keys.length?'':'<h3 class="switchGroup">'+name+'</h3><div class="card group switchRows">'+keys.map(featureLine).join('')+'</div>'
+  }
+  return group('记账与查询',['repeatEntry','undoDelete','wideSearch'])+
+    group('预算与统计',['budgetGuide','comparison'])+
+    group('日历',['expenseHeat','budgetFaces','integratedFaces','incomeCorners','calendarPalette'])+
+    group('显示与性能',['reading','fastMonth'])+group('其他',[...remaining])
+}
+function featurePanel(){
+  sheet(featureHeading()+featureGroups()+'<p class="hint">关闭后保留已有账目。'+(payload.temporaryPreferences?'本次演示不保存开关。':payload.preview?'开关单独保存在本机，退出后示例账目重置。':'开关保存在本机。')+'恢复默认设置也会重置页面布局。</p>'+btn('featureDefaults','恢复默认设置','more'),'guide')
+}
+async function configureFeature(key,value,control){
+  if(key!=='defaults'&&!modules.has(key)&&!layouts.has(key))return
+  try{
+    if(!demo)await request({op:'feature',key,value})
+    const next=key==='defaults'?{}:{...flags,[key]:value}
+    if(payload.offlinePreferences)offlineWrite('features',next)
+    flags=next
+    if(key==='reading'||key==='defaults')document.documentElement.classList.toggle('reading',enabled('reading'))
+    if(key==='expenseHeat'&&enabled('groupFeatures'))syncFaceControl()
+    if(layouts.size&&(key==='defaults'||layouts.has(key)||key==='calendarPalette'))paint()
+    if(key==='defaults'){featurePanel();notify('已恢复默认设置')}
+  }finally{if(control)control.checked=enabled(key)}
+}
 let repairable=!!payload.repairable&&!payload.preview
+layouts.set('groupFeatures',['功能管理分组','按使用场景排列各项功能，关闭热力图时保留预算表情偏好。'])
 const damagedMessage='当前账本只读，请先核对可用记录，再选择本机恢复。'
 let day=L.date(),year,editing,raw='',busy=false,tid,overlayAction=null
 let replaceAmountOnInput=false
@@ -87,6 +277,7 @@ window.applyReadingPreferences=({size,contrast})=>{
   root.classList.toggle('strongContrast',!!contrast)
 }
 let appearance=payload.appearance||'system'
+if(payload.offlinePreferences)appearance=offlineRead('appearance')||'system'
 if(demo&&!payload.preview){
   try{appearance=localStorage.getItem('GlassLedger.demo.appearance')||'system'}catch{}
 }
@@ -94,6 +285,7 @@ if(!Object.hasOwn(modes,appearance))appearance='system'
 function applyAppearance(){
   const dark=appearance==='system'?systemDark.matches:appearance==='dark'
   document.documentElement.dataset.scheme=dark?'dark':'light'
+  calendarColors.redraw()
   const selector=$('appearance')
   if(selector)markSelection(selector,'appearance:'+appearance)
   const preview=dialog.querySelector('.wView')
@@ -111,7 +303,8 @@ async function chooseAppearance(value){
     await change.updateCallbackDone
   }else applyAppearance()
   try{
-    if(demo){if(!payload.preview)try{localStorage.setItem('GlassLedger.demo.appearance',value)}catch{}}
+    if(payload.offlinePreferences)offlineWrite('appearance',value)
+    else if(demo){if(!payload.preview)try{localStorage.setItem('GlassLedger.demo.appearance',value)}catch{}}
     else await request({op:'appearance',value})
   }catch(error){appearance=old;applyAppearance();throw error}
 }
@@ -469,11 +662,23 @@ function title(t,right='') {return `<div class="row heading"><h2>${t}</h2>${righ
 function empty(text,action=false) {
   return `<div class="card empty">${icon('账本',32)}<b>${text}</b>${action?btn('add','记第一笔','link'):''}</div>`
 }
-const rows=()=>L.sorted(L.monthly(db,month))
+modules.set('fastMonth','加速月度明细')
+let lastMonthView
+function rows(){
+  if(!enabled('fastMonth')){
+    lastMonthView=undefined
+    return L.sorted(L.monthly(db,month))
+  }
+  // Each write, import or widget reload replaces the immutable rows array.
+  if(lastMonthView?.source!==db.rows||lastMonthView.month!==month){
+    lastMonthView={source:db.rows,month,sorted:L.sorted(L.monthly(db,month))}
+  }
+  return lastMonthView.sorted
+}
 function record(r) {
   return btn('edit:'+r.id,badge(r.cat)+`<span class="rowText"><b>${esc(r.note||r.cat)}</b><small>${r.note?r.cat+' · ':''}${r.account} · ${r.time}</small></span><strong class="num ${r.type==='in'?'green':''}">${r.type==='out'?'−':'+'}${L.amount(r.sum)}</strong>`,'record')
 }
-function list(rs,zero='没有符合条件的记录',first=false,maxRows=limit){
+function list(rs,zero='没有符合条件的记录',first=false,maxRows=limit,showYear=false){
   if(!rs.length)return empty(zero,first)
   const groups=new Map()
   for(const r of rs) {if(!groups.has(r.day)) groups.set(r.day,[]); groups.get(r.day).push(r)}
@@ -482,12 +687,22 @@ function list(rs,zero='没有符合条件的记录',first=false,maxRows=limit){
     if(rendered>=maxRows)break
     const {inc,out}=L.stats(items)
     const dow='日一二三四五六'[new Date(d+'T12:00:00').getDay()]
-    html+=`<div class="card group"><div class="dayline row"><b>${label(d)}<span> 周${dow}</span></b><small>${out?'支 '+int(out):''}  ${inc?'收 '+int(inc):''}</small></div>${items.slice(0,maxRows-rendered).map(record).join('')}</div>`
+    html+=`<div class="card group"><div class="dayline row"><b>${showYear?d.slice(0,4)+'年'+Number(d.slice(5,7))+'月'+Number(d.slice(8))+'日':label(d)}<span> 周${dow}</span></b><small>${out?'支 '+int(out):''}  ${inc?'收 '+int(inc):''}</small></div>${items.slice(0,maxRows-rendered).map(record).join('')}</div>`
     rendered+=items.length
   }
   return html+(rs.length>maxRows?btn('more','再显示 60 笔','more'):'')
 }
 
+modules.set('budgetGuide','每日预算助手')
+function budgetGuide(out){
+  if(!enabled('budgetGuide'))return ''
+  const cap=db.budgets[month],today=L.date()
+  if(!cap||month!==today.slice(0,7))return ''
+  const left=days(month)-Number(today.slice(8))+1
+  const balance=cap-out
+  const message=balance<0?'已超支 '+cash(-balance):balance===0?'预算已用完':(enabled('compactWeek')?'每天还可用 ':'每日可用 ')+cash(Math.floor(balance/left))
+  return `<p class="hint" style="text-align:center">含今天还剩 ${left} 天 · <b class="${balance<0?'warn':''}">${message}</b></p>`
+}
 function budget(out,inc,net) {
   const b=budgetState(db.budgets[month]||0,out)
   const heading=month===L.date().slice(0,7)?'本月支出':name(month)+'支出'
@@ -521,12 +736,18 @@ function budget(out,inc,net) {
   <div class="capBottom">${[['收入',inc],['结余',net],['月预算',b.cap||null]].map(([k,v])=>{
     const s=v===null?'未设置':k==='月预算'?budgetMoney(v):cash(v)
     return `<div><span>${k}</span><b class="${v<0?'warn':''}" style="font-size:min(4.2vw,${Math.min(17,170/s.length)}px)">${esc(s)}</b></div>`
-  }).join('')}</div>`,'card hero')
+  }).join('')}</div>`,'card hero')+budgetGuide(out)
 }
 
+layouts.set('compactWeek',['紧凑周趋势','首页用一行小柱图显示近七天支出，点开可查看逐日明细。'])
 // 首页与周详情共用同一组按自然日汇总的支出，零支出只画基线。
 function trend(){
   const w=lastWeek(L,db)
+  if(enabled('compactWeek')){
+    const bars=w.days.map(d=>'<i style="height:'+(d.sum?Math.max(8,100*d.sum/w.peak):0)+'%"></i>').join('')
+    const row='<b>近 7 天支出</b><span aria-hidden="true" class="tinyPlot">'+bars+'</span><strong>'+cash(w.total)+icon('右',16)+'</strong>'
+    return '<section class="card trend compactWeek">'+btn('week',row,'row weekHead','近 7 天支出 '+cash(w.total)+'，查看逐日明细')+'</section>'
+  }
   const heading=btn('week',`<b>近 7 天支出</b><strong>${cash(w.total)}${icon('右',16)}</strong>`,'row weekHead')
   const cols=w.days.map((d,i)=>{
     const height=d.sum?100*d.sum/w.peak:0
@@ -536,11 +757,22 @@ function trend(){
   }).join('')
   return `<section class="card trend" aria-label="近七天支出柱状图">${heading}<div class="weekBars">${cols}</div></section>`
 }
+layouts.set('monthScope',['按月显示明细','仅在本月显示近七天趋势，其他月份可补记并快速回到本月。'])
 function home(rs){
   const s=L.stats(rs)
-  return budget(s.out,s.inc,s.net)+trend()+
-    title('收支明细<small>'+rs.length+' 笔</small>',btn('search',icon('搜索',17)+'搜索','searchBtn','搜索本月明细'))+
-    list(rs,'这个月还没有记录',true)
+  const scoped=enabled('monthScope'),current=L.date().slice(0,7)
+  const other=scoped&&month!==current
+  const heading=other?name(month)+'明细':'收支明细'
+  const count=scoped&&!other?name(month)+' · '+rs.length:rs.length
+  const search=btn('search',icon('搜索',17)+'搜索','searchBtn',enabled('wideSearch')?'搜索收支明细':'搜索本月明细')
+  const head=budget(s.out,s.inc,s.net)+(other?'':trend())+
+    title(heading+'<small>'+count+' 笔</small>',search)
+  if(other&&!rs.length){
+    const action=(month<current?'补记 ':'记入 ')+name(month)+'账目'
+    return head+'<div class="card empty">'+icon('账本',32)+'<b>'+name(month)+'还没有记录</b>'+
+      btn('add',action,'link')+btn('month:'+current,'回到本月','link')+'</div>'
+  }
+  return head+list(rs,'这个月还没有记录',true)
 }
 
 function weekSheet(selected=L.date()){
@@ -631,9 +863,50 @@ function widgetSheet(size='medium'){
   if(size==='extra')markSelection($('layoutPicker'),'layout:'+ticketLayout)
   $('widgetDetail').innerHTML=`${widgetView(size)}<p class="hint">${tip}${hint}</p>${pair}`
 }
+layouts.set('directStats',['精简统计与分类直达','点排行整行看明细，点圆环看占比。上月没有数据时将对比缩为一行。'])
 function stats(rs){
   const tabs=['out','in'].map(k=>btn('stats:'+k,k==='out'?'支出':'收入',kind===k?'on':'')).join('')
   return `<div id="statPicker" class="seg" role="group" aria-label="统计类型">${tabs}</div><div id="statReadout" class="srOnly" role="status" aria-atomic="true"></div><div id="statView">${statsBody(rs)}</div>`
+}
+modules.set('comparison','月度统计对比')
+function periodComparison(filtered,selected){
+  if(!enabled('comparison'))return ''
+  const today=L.date(),current=today.slice(0,7)
+  if(month>current)return ''
+  const prior=shift(month,-1),partial=month===current
+  const end=partial?Number(today.slice(8)):days(month)
+  const priorEnd=partial?Math.min(end,days(prior)):days(prior)
+  const changes=new Map()
+  let total=0,previous=0
+  for(const r of filtered){
+    if(Number(r.day.slice(8))>end)continue
+    total+=r.sum
+    changes.set(r.cat,(changes.get(r.cat)||0)+r.sum)
+  }
+  for(const r of db.rows){
+    if(r.type!==kind||r.day.slice(0,7)!==prior||Number(r.day.slice(8))>priorEnd)continue
+    previous+=r.sum
+    changes.set(r.cat,(changes.get(r.cat)||0)-r.sum)
+  }
+  if(!total&&!previous)return ''
+  const change=n=>n===0?'持平':(n>0?'增加 ':'减少 ')+cash(Math.abs(n))
+  let biggest=''
+  for(const [cat,n] of changes)if(Math.abs(n)>Math.abs(changes.get(biggest)||0))biggest=cat
+  const focus=changes.has(selected)?selected:biggest
+  const label=partial?'上月同期':'上月'
+  const delta=previous?change(total-previous):'暂无记录'
+  const detail=previous&&focus?' · '+(selected?'':'变化最大 · ')+esc(focus)+' '+change(changes.get(focus)):''
+  const range=partial?'本月 1–'+end+' 日 · 上月 1–'+priorEnd+' 日':'按完整自然月对比'
+  if(!previous&&enabled('directStats')){
+    const dates=partial?'1–'+priorEnd+' 日 · ':''
+    return '<section class="miniCompare" aria-label="月度对比"><b>日均'+(kind==='out'?'支出 ':'收入 ')+cash(Math.round(total/end))+
+      '</b><span>'+dates+label+'无记录</span></section>'
+  }
+  return `<section class="card breakdown" aria-label="月度对比">
+    <div class="summary" style="box-shadow:none;padding-top:0">
+      <div><small>日均${kind==='out'?'支出':'收入'}</small><b>${cash(Math.round(total/end))}</b></div>
+      <div><small>${previous?'较':''}${label}</small><b>${delta}</b></div>
+    </div><p class="hint" style="margin-bottom:0">${range}${detail}</p></section>`
 }
 function statsBody(rs,selected='') {
   const filtered=rs.filter(r=>r.type===kind),total=filtered.reduce((s,r)=>s+r.sum,0)
@@ -642,7 +915,7 @@ function statsBody(rs,selected='') {
     return {cat:c,num:a.length,n:a.reduce((s,r)=>s+r.sum,0)}
   }).filter(x=>x.n).sort((a,b)=>b.n-a.n)
   const t=kind==='out'?'支出':'收入'
-  if(!total)return empty('这个月还没有'+t)+btn(kind,'记'+t,'more')
+  if(!total)return empty('这个月还没有'+t)+btn(kind,'记'+t,'more')+periodComparison(filtered,'')
   const choice=all.find(x=>x.cat===selected)
   const percent=x=>(x.n/total*100).toFixed(1)+'%'
   let offset=0
@@ -661,17 +934,20 @@ function statsBody(rs,selected='') {
     <div class="ring${one?' single':''}">${one?'':'<svg aria-hidden="true" viewBox="0 0 160 160">'+arcs+'</svg>'}
     ${choice?btn('highlight:'+choice.cat,center,'ringCenter','显示本月总'+t):'<div class="ringCenter">'+center+'</div>'}</div>
     <div class="summary"><div><small>最大分类</small><b><i style="background:${tint(top.cat)}"></i>${top.cat} · ${percent(top)}</b></div><div><small>平均每笔</small><b style="font-size:min(4.2vw,${Math.min(17,198/avg.length)}px)">${avg}</b></div></div></div>`
-  const hint=choice?btn('highlight:'+choice.cat,'显示总额','link'):'<small>'+(one?'点分类查看明细':'点分类查看占比')+'</small>'
+  const direct=enabled('directStats')
+  const hint=choice?btn('highlight:'+choice.cat,'显示总额','link'):'<small>'+(one||direct?'点分类查看明细':'点分类查看占比')+'</small>'
   const ranks=all.map(x=>{
     const info=badge(x.cat)+`<span class="rowText"><b>${x.cat} <small>${x.num} 笔</small></b><i class="track"><i style="width:${100*x.n/total}%;background:${tint(x.cat)}"></i></i></span><span class="percent"><b>${cash(x.n)}</b><small>${percent(x)}</small></span>`
+    if(direct)return '<div class="statRow'+(choice===x?' picked':'')+'">'+
+      btn('cat:'+x.cat,info+icon('右',14),'record',x.cat+'，'+cash(x.n)+'，占'+percent(x)+'，查看'+x.num+'笔明细')+'</div>'
     if(one)return btn('cat:'+x.cat,info+icon('右',14),'record',x.cat+'全部明细，'+cash(x.n))
     return `<div class="statRow${choice===x?' picked':''}"><button class="record" data-act="highlight:${x.cat}" aria-pressed="${choice===x}">${info}</button>${btn('cat:'+x.cat,icon('右',15),'catDetail','查看'+x.cat+'明细')}</div>`
   }).join('')
-  return chart+title('分类排行',hint)+'<div class="card group">'+ranks+'</div>'
+  return chart+periodComparison(filtered,choice?.cat)+title('分类排行',hint)+'<div class="card group">'+ranks+'</div>'
 }
 function highlightCategory(cat){
   const view=$('statView'),prev=view.querySelector('.picked .record')
-  const chosen=prev?.dataset.act==='highlight:'+cat?'':cat
+  const chosen=prev?.dataset.act.split(':')[1]===cat?'':cat
   const focus=document.activeElement?.closest('#statView button')?.dataset.act
   view.innerHTML=statsBody(rows(),chosen)
   if(focus)Array.from(view.querySelectorAll('.statRow .record')).find(b=>b.dataset.act===focus)?.focus({preventScroll:true})
@@ -681,21 +957,113 @@ function highlightCategory(cat){
     content.scrollTo({top:0,behavior:reduceMotion.matches?'instant':'smooth'})
   motion(ring,[{opacity:.72},{opacity:1}],155)
 }
+layouts.set('dayBalance',['日历预算差额','启用预算表情后，所选日的收支旁会显示与日均预算的差额。空间不足时优先保留收支。'])
+modules.set('expenseHeat','日历支出热力图')
+modules.set('budgetFaces','日均预算表情')
+function dailyThreshold(){
+  if(!enabled('expenseHeat')||!enabled('budgetFaces'))return null
+  const cap=db.budgets[month]
+  return cap>0?Math.floor(cap/days(month)):null
+}
+function budgetLevel(out,daily){
+  // Integer cents. A real budget below one cent per day still has a zero threshold.
+  if(out>daily)return out*2>daily*3?5:4
+  return out*2<=daily?1:out*5<=daily*4?2:3
+}
+modules.set('integratedFaces','方块表情')
+function tileFace(cry){
+  const lines=cry?'<path d="M4.9 5.2 9 2.9m12 0 4.1 2.3M10.7 13q4.3-5.5 8.6 0"/><path d="M24 7c-.7 1.6-2.2 2.9-2.2 4.1a2.2 2.2 0 0 0 4.4 0C26.2 9.9 24.7 8.5 24 7Z" fill="currentColor" stroke="none"/>':'<path d="M6.8 3v1.7m16.4-1.7v1.7M9 8.8q6 7.5 12 0"/>'
+  return '<svg class="mood tileMood '+(cry?'cry':'smile')+'" aria-hidden="true" width="30" height="16" viewBox="0 0 30 16" fill="none" stroke="currentColor" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round">'+lines+'</svg>'
+}
+function budgetFace(face){
+  if(enabled('integratedFaces'))return tileFace(face==='cry')
+  const ink=face==='cry'
+    ? '<path d="M21.8 10A10 10 0 1 0 18.6 19.5M6.8 9.6l3-1.9m4.4 0 3 1.9M8.5 17q3.5-5.5 7 0"/><path d="M20 10.8c-.8 1.4-2.7 3.3-2.7 5.1a2.7 2.7 0 0 0 5.4 0c0-1.8-1.9-3.7-2.7-5.1Z" fill="currentColor" stroke="none"/>'
+    : '<circle cx="12" cy="12" r="10"/><path d="M8.5 8.8v1m7-1v1M7.8 14q4.2 6.3 8.4 0"/>'
+  return '<svg class="mood '+face+'" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round">'+ink+'</svg>'
+}
+function budgetLegend(daily){
+  const title=enabled('dayBalance')?'日均预算 ':'日均 '
+  if(enabled('integratedFaces'))return '<span class="dayCap">'+title+cash(daily)+'</span><span class="faceKey"><b class="toneKey smile"></b>未超支</span><span class="faceKey"><b class="toneKey cry"></b>已超支</span>'
+  return '<span class="dayCap">'+title+cash(daily)+'</span><span class="faceKey">'+budgetFace('smile')+'未超</span><span class="faceKey">'+budgetFace('cry')+'超出</span>'
+}
+function expenseHeat(sums,daily=null){
+  if(!enabled('expenseHeat'))return new Map()
+  // Rank unique positive totals so a single large bill cannot wash out the other days.
+  const amounts=[...new Set(Object.values(sums).map(x=>x.out).filter(v=>v>0))].sort((a,b)=>a-b)
+  if(daily!==null)return new Map(amounts.map(v=>[v,budgetLevel(v,daily)]))
+  return new Map(amounts.map((v,i)=>[v,amounts.length===1?3:1+Math.round(4*i/(amounts.length-1))]))
+}
+function expenseScale(){
+  const ramp=[1,2,3,4,5].map(n=>'<b data-heat="'+n+'"></b>').join('')
+  return '<span class="heatKey" aria-hidden="true">低'+ramp+'高</span>'
+}
+modules.set('incomeCorners','收入分类角标')
+function incomeIcon(cat,size){
+  return '<span class="incomeMark" aria-hidden="true" style="--cat:'+tint(cat)+'">'+icon(cat,size)+'</span>'
+}
+function incomeIndex(rs){
+  const days=new Map(),dates=new Map()
+  for(const r of rs){
+    if(r.type!=='in')continue
+    const cat=L.income.includes(r.cat)?r.cat:'其他'
+    if(!days.has(r.day))days.set(r.day,new Map())
+    const totals=days.get(r.day)
+    totals.set(cat,(totals.get(cat)||0)+r.sum)
+    if(!dates.has(cat))dates.set(cat,new Set())
+    dates.get(cat).add(r.day)
+  }
+  // Registration order breaks ties, independent of transaction order.
+  function categories(d){
+    const totals=days.get(d)
+    return totals?L.income.filter(c=>totals.has(c)).sort((a,b)=>totals.get(b)-totals.get(a)):[]
+  }
+  function links(selected){
+    if(!dates.size)return ''
+    const items=L.income.filter(c=>dates.has(c)).map(c=>{
+      const range=Array.from(dates.get(c)).sort().reverse()
+      const next=range[(range.indexOf(selected)+1)%range.length]
+      const label=c+'，查看'+Number(next.slice(-2))+'日收入'+(range.length>1?'，再次点击切换日期':'')
+      return btn('incomeDay:'+next,incomeIcon(c,20)+esc(c),'incomeLink'+(dates.get(c).has(selected)?' current':''),label)
+    })
+    return '<div class="incomeLinks" role="group" aria-label="本月收入，点图标切换入账日">'+items.join('')+'</div>'
+  }
+  return {categories,links}
+}
+function daySummary(s,daily){
+  const totals='支出 '+cash(s.out)+'　收入 '+cash(s.inc)
+  if(!enabled('dayBalance')||daily===null||!s.out)return '<p class="dim">'+totals+'</p>'
+  const diff=s.out-daily
+  const delta=diff===0?'与日均持平':'比日均'+(diff>0?'多 ':'少 ')+cash(Math.abs(diff))
+  return '<p class="dim dayTotals"><span>'+totals+'</span><span class="dayDelta'+(diff>0?' over':'')+'">'+delta+'</span></p>'
+}
 function calendar(rs) {
   const first=(new Date(month+'-01T12:00:00').getDay()+6)%7
   let grid=Array.from('一二三四五六日').map(s=>'<small>'+s+'</small>').join('')+'<span></span>'.repeat(first)
   const sums={}
   for(const r of rs) {const o=sums[r.day]||(sums[r.day]={in:0,out:0});o[r.type]+=r.sum}
+  const daily=dailyThreshold(),heat=expenseHeat(sums,daily)
+  const showFaces=daily!==null&&heat.size>0
+  const incomes=enabled('incomeCorners')?incomeIndex(rs):null
   for(let i=1;i<=days(month);i++){
-    const d=month+'-'+L.pad(i),x=sums[d],today=d===L.date(),selected=d===day
+    const d=month+'-'+L.pad(i),x=sums[d],level=heat.get(x?.out),today=d===L.date(),selected=d===day
+    const face=showFaces&&level?(level>3?'cry':'smile'):''
+    const debit=face?budgetFace(face):x?.out?'<i class="debit"></i>':''
+    const cats=incomes?.categories(d)||[]
+    const credit=cats.length?incomeIcon(cats[0],13):x?.in?'<i class="credit"></i>':''
     const activity=[x?.out?'支出 '+cash(x.out):'',x?.in?'收入 '+cash(x.in):''].filter(Boolean).join('，')||'没有收支记录'
-    grid+=btn('day:'+d,`<span>${i}</span><span class="dots" aria-hidden="true">${x?.out?'<i class="debit"></i>':''}${x?.in?'<i class="credit"></i>':''}</span>`,selected?'chosen':today?'today':'',d+'，'+activity)
-      .replace('<button ',`<button aria-pressed="${selected}"${today?' aria-current="date"':''} `)
+    const status=face?'，'+(face==='cry'?'超出':'未超出')+'日均预算 '+cash(daily):''
+    const rank=level?'，支出热度第 '+level+' 档，共 5 档':''
+    const attrs=(level?'data-heat="'+level+'" ':'')+(face?'data-face="'+face+'" ':'')
+    grid+=btn('day:'+d,`<span>${i}</span><span class="dots" aria-hidden="true">${debit}${credit}</span>`,selected?'chosen':today?'today':'',d+'，'+activity+status+rank+(cats.length?'，收入分类 '+cats.join('、'):''))
+      .replace('<button ',`<button ${attrs}aria-pressed="${selected}"${today?' aria-current="date"':''} `)
   }
+  const key=showFaces?budgetLegend(daily):'<i class="debit" aria-hidden="true"></i>支出'+(heat.size?expenseScale():'')
   const sub=rs.filter(r=>r.day===day),s=L.stats(sub)
-  return `<div class="cal card"><div class="grid">${grid}</div><p class="calendarScrollHint">左右滑动查看完整日历</p><div class="legend"><i class="debit" aria-hidden="true"></i>支出<i class="credit" aria-hidden="true"></i>收入</div></div>`+
+  const incomeKey=incomes?'':'<i class="credit" aria-hidden="true"></i>收入'
+  return `<div class="cal card"><div class="grid">${grid}</div><p class="calendarScrollHint">左右滑动查看完整日历</p><div class="legend">${key}${incomeKey}</div>${incomes?.links(day)||''}</div>`+
     title(label(day),btn('add',icon('加',16)+' 记这天','link'))+
-    (sub.length?`<p class="dim">支出 ${cash(s.out)}　收入 ${cash(s.inc)}</p><div class="card group">${sub.slice(0,limit).map(record).join('')}</div>`+(sub.length>limit?btn('more','更多','more'):''):empty('这一天还没有记录'))
+    (sub.length?daySummary(s,daily)+`<div class="card group">${sub.slice(0,limit).map(record).join('')}</div>`+(sub.length>limit?btn('more','更多','more'):''):empty('这一天还没有记录'))
 }
 function setting(act,pic,name,hint='') {
   return btn(act,icon(pic,21)+`<span>${name}</span><small>${esc(hint)}</small>`+icon('右',15),'setting')
@@ -716,25 +1084,39 @@ function exportStatus(){
   const date=L.date(when)+' '+L.pad(when.getHours())+':'+L.pad(when.getMinutes())
   return (lastExport.revision===db.revision?'当前版本已导出 JSON':'账本已更改，上次导出 JSON')+' · '+date
 }
+layouts.set('settingsSections',['设置分区','将账本和常用功能放在前面，单独列出恢复与快照。'])
 function settings() {
   const m=settingsMonth||month
   const choices=Object.entries(modes).map(([key,label])=>
     btn('appearance:'+key,icon(key,18)+label,key===appearance?'on':'')).join('')
-  return title('外观')+`<div class="seg" role="group" aria-label="外观" id="appearance">${choices}</div>`+
-    title('账本与小组件')+`<div class="card group">${setting('rename','笔记','账本名称',titleName())}
-    ${setting('budget','预算',m.slice(0,4)+'年'+name(m)+'预算',db.budgets[m]?budgetMoney(db.budgets[m]):'未设置')}
-    ${setting('size:medium','其他','桌面小组件','预览')}
+  const grouped=enabled('settingsSections')
+  const card=(body,cls='')=>'<div class="card group'+cls+'">'+body+'</div>'
+  const appearancePicker='<div class="seg" role="group" aria-label="外观" id="appearance">'+choices+'</div>'
+  const prefs=modules.size?setting('features','其他','功能管理',grouped?modules.size+' 项':'')+setting('featureGuide','说明','功能说明'):''
+  const help=setting('help','账本','使用帮助')
+  const rename=setting('rename','笔记','账本名称',titleName())
+  const cap=setting('budget','预算',m.slice(0,4)+'年'+name(m)+'预算',db.budgets[m]?budgetMoney(db.budgets[m]):'未设置')
+  const colorLink=modules.has('calendarPalette')&&enabled('calendarPalette')?setting('calendarColors','日历','日历配色',calendarColors.name()):''
+  const widgets=colorLink+setting('size:medium','其他','桌面小组件','预览')+`
     <label class="setting privacy">
       ${icon(db.privateWidget?'隐藏':'显示',21)}<span>隐藏小组件金额</span>
       <input type="checkbox" switch role="switch" data-act="privacy" class="${'switch' in HTMLInputElement.prototype?'nativeSwitch':'webSwitch'}" ${db.privateWidget?'checked':''}>
-    </label></div>`+
-    title('备份与导出')+`<div class="card group">${setting('backup','导出','备份账本','JSON')+setting('csv','表格','导出全部明细','CSV')}</div>
-    <p class="hint" id="backupHint">${esc(exportStatus())}</p>
-    <div class="card group restoreGroup">${setting('restore','导入','从备份恢复','替换账目与预算')}${recoveryInfo?setting('rollback','导入','恢复前快照','恢复此版本'):''}</div>
-    <p class="hint">恢复会替换当前 ${db.rows.length} 笔账目和全部预算，保留账本名称及隐藏金额设置。妥善保管明文导出文件。</p>
-    <p class="hint" id="recoveryHint">${esc(recoveryStatus())}</p>
-    <div class="card group">${setting('help','账本','使用帮助')}</div>
-    <p class="versionFooter">${typeof payload.appVersion==='string'&&payload.appVersion.trim()?'版本 '+esc(payload.appVersion):'版本不可用'}</p>`
+    </label>`
+  const main=grouped?
+    title('账本与预算')+card(cap+rename)+title('功能与帮助')+card(prefs+help)+
+      title('外观与小组件')+appearancePicker+card(widgets,' widgetGroup'):
+    title('外观')+appearancePicker+(prefs?card(prefs,' featureLinks'):'')+
+      title('账本与小组件')+card(rename+cap+widgets)
+  const exports=card(setting('backup','导出','备份账本','JSON')+setting('csv','表格','导出全部明细','CSV'))
+  const recovery=card(setting('restore','导入','从备份恢复','替换账目与预算')+
+    (recoveryInfo?setting('rollback','导入','恢复前快照','恢复此版本'):''),' restoreGroup')
+  return main+title('备份与导出')+exports+
+    `<p class="hint" id="backupHint">${esc(exportStatus())}</p>`+
+    (grouped?title('恢复与快照'):'')+recovery+
+    `<p class="hint">恢复会替换当前 ${db.rows.length} 笔账目和全部预算，保留账本名称及隐藏金额设置。妥善保管明文导出文件。</p>
+    <p class="hint" id="recoveryHint">${esc(recoveryStatus())}</p>`+
+    (grouped?'':card(help))+
+    `<p class="versionFooter">${typeof payload.appVersion==='string'&&payload.appVersion.trim()?'版本 '+esc(payload.appVersion):'版本不可用'}</p>`
 }
 function renameSheet(){
   sheet(header('账本名称')+`<input id="displayName" class="nameInput" aria-label="账本名称" maxlength="48" value="${esc(titleName())}" placeholder="${esc(options.fallback)}">
@@ -814,7 +1196,7 @@ document.addEventListener('pointerdown',e=>{
   if(!e.isPrimary||e.button!==0||busy||scrub)return
   suppressClick=null
   const target=e.target.closest('.rail button,.webSwitch')
-  if(!target)return
+  if(!target||target.disabled)return
   const control=target.closest('.rail')||target
   const state=rails.get(control)
   const bounds=control.getBoundingClientRect()
@@ -871,6 +1253,199 @@ document.addEventListener('click',e=>{
     e.stopPropagation();e.preventDefault();suppressClick=null
   }
 },true)
+modules.set('calendarPalette','日历配色')
+const calendarColors=(()=>{
+  const themes=[
+    {title:'松石与珊瑚',cool:'#59CFB9',warm:'#FF887B',strength:68},
+    {title:'雾蓝与杏橙',cool:'#70B6FF',warm:'#FFAA68',strength:72},
+    {title:'藤紫与蜜桃',cool:'#AE98FF',warm:'#FF919F',strength:64},
+    {title:'石墨与月白',cool:'#AABDD9',warm:'#EBC595',strength:45}
+  ]
+  const rgb=s=>s.slice(1).match(/../g).map(x=>parseInt(x,16))
+  function blend(a,b,t){
+    const end=rgb(b)
+    return '#'+rgb(a).map((x,i)=>Math.round(x*(1-t)+end[i]*t).toString(16).padStart(2,'0')).join('')
+  }
+  function lum(hex){
+    const l=rgb(hex).map(v=>v/255).map(v=>v<.04045?v/12.92:((v+.055)/1.055)**2.4)
+    return l[0]*.2126+l[1]*.7152+l[2]*.0722
+  }
+  function palette(p,dark){
+    const back=dark?'#191A20':'#FAFBFF',ink=dark?'#FFFFFF':'#101522'
+    function band(color,stops){
+      // Move extreme inputs away from the canvas, then limit the strongest
+      // fill first so the lighter bands stay distinct at maximum intensity.
+      if(dark&&lum(color)<.075)color=blend(color,'#bac5cf',.45)
+      if(!dark&&lum(color)>.65)color=blend(color,'#697388',.36)
+      const max=stops[stops.length-1]
+      let t=max*(.25+p.strength/94)
+      const tooStrong=v=>dark?v>.145:v<.45
+      while(t>0&&tooStrong(lum(blend(back,color,t))))t-=.01
+      const heat=stops.map(n=>blend(back,color,t*n/max))
+      const base=lum(heat[heat.length-1])+.05
+      let amt=dark ? .36 : .32
+      const contrast=()=>{
+        const face=lum(blend(color,ink,amt))+.05
+        return dark?face/base:base/face
+      }
+      while(amt<.96&&contrast()<3.5)amt+=.03
+      return {heat,face:blend(color,ink,amt)}
+    }
+    const cool=band(p.cool,[.16,.32,.48]),warm=band(p.warm,[.30,.53])
+    return {heat:cool.heat.concat(warm.heat),a:cool.face,b:warm.face}
+  }
+  const stored=calendarPreference(payload.offlinePreferences?offlineRead('calendarPalette'):payload.calendarPalette)
+  let saved=stored?.saved||null
+  const selected=stored?.active??0
+  let current=selected==='saved'?saved:typeof selected==='number'?themes[selected]:selected
+  let committed={current,saved}, queued=null, writing=null
+  function selection(){
+    const i=themes.indexOf(current)
+    return {active:i>=0?i:current===saved?'saved':current,saved}
+  }
+  // Coalesce rapid picker/slider events. A late reply may never undo a newer choice.
+  async function drain(){
+    while(queued){
+      const next=queued
+      queued=null
+      try{
+        if(payload.offlinePreferences)offlineWrite('calendarPalette',next.value)
+        else await request({op:'calendarPalette',value:next.value})
+        committed={current:next.current,saved:next.saved}
+      }catch(error){
+        if(!queued){
+          current=committed.current
+          saved=committed.saved
+          if($('colorScale'))refresh(true)
+          if(page==='日历')paint()
+          updateHint()
+          notify('配色保存失败，已恢复上次配色。',TOAST_MS.error)
+        }
+      }
+    }
+  }
+  function persist(){
+    if(payload.temporaryPreferences)return
+    queued={current,saved,value:selection()}
+    if(!writing){
+      writing=drain().finally(()=>{
+        writing=null
+        if(queued)persist()
+        else if($('colorScale'))refresh(false)
+      })
+    }
+  }
+  async function flush(){while(writing)await writing}
+  const dark=()=>document.documentElement.dataset.scheme==='dark'
+  const name=()=>current.title||'自定义'
+  function apply(el){
+    if(!el)return
+    const {heat,a,b}=palette(current,dark())
+    const values={h1:heat[0],h2:heat[1],h3:heat[2],rose:heat[3],coral:heat[4],
+      smile:a,cry:b,heatInk:'var(--ink)',cryInk:'var(--ink)',heatCredit:'var(--ink)'}
+    for(const [key,value] of Object.entries(values))el.style.setProperty('--'+key,value)
+    el.classList.add('coloredCalendar')
+  }
+  function redraw(){
+    if(!enabled('calendarPalette'))return
+    const cal=content.querySelector('.cal')
+    if(cal?.querySelector('[data-face]'))apply(cal)
+    if($('colorScale'))refresh(false)
+  }
+  function choose(p,syncFields=true){
+    current=p
+    persist()
+    refresh(syncFields)
+    updateHint()
+  }
+  function updateHint(){
+    const hint=content.querySelector('[data-act="calendarColors"] small')
+    if(hint)hint.textContent=name()
+  }
+  function refresh(syncFields){
+    for(const button of dialog.querySelectorAll('[data-preset]')){
+      const p=themes[Number(button.dataset.preset)]
+      button.setAttribute('aria-pressed',String(p===current))
+      if(button.dataset.scheme===String(dark()))continue
+      button.dataset.scheme=String(dark())
+      const ramp=palette(p,dark()).heat
+      button.querySelectorAll('i').forEach((chip,i)=>chip.style.backgroundColor=ramp[i])
+    }
+    if(syncFields){
+      for(const k of ['cool','warm']){
+        $(k+'Color').value=current[k]
+        $(k+'Hex').value=current[k]
+      }
+      $('density').value=current.strength
+    }
+    $('densityLabel').textContent=current.strength+'%'
+    $('loadColors').hidden=!saved||saved===current
+    $('keepColors').disabled=saved===current
+    $('keepColors').textContent=saved===current?(writing?'保存中…':payload.temporaryPreferences?'已用于本次演示':'已保存自定义配色'):saved?'更新自定义配色':'保存为自定义配色'
+    apply($('colorScale'))
+  }
+  function edit(key,value){
+    const {cool,warm,strength}=current
+    choose({cool,warm,strength,[key]:value},false)
+  }
+  function field(k,label){
+    return '<div><label for="'+k+'Color">'+label+'</label><div class="colorPair">'+
+      '<input type="color" id="'+k+'Color" aria-label="'+label+'颜色">'+
+      '<input id="'+k+'Hex" type="text" autocapitalize="characters" maxlength="7" autocomplete="off" spellcheck="false" aria-label="'+label+'十六进制色值"></div></div>'
+  }
+  function open(){
+    if(!enabled('calendarPalette'))return
+    const choices=themes.map((p,i)=>'<button type="button" data-preset="'+i+'"><span class="colorRadio" aria-hidden="true">✓</span>'+
+      p.title+'<span class="colorRow">'+'<i></i>'.repeat(5)+'</span></button>').join('')
+    const tiles=[3,10,17,11,15].map((n,i)=>'<span class="testDay" data-heat="'+(i+1)+'" data-face="'+(i<3?'smile':'cry')+'">'+
+      n+budgetFace(i<3?'smile':'cry')+'</span>').join('')
+    sheet('<div class="row sheetHead"><h2>日历配色</h2><button class="guideManage" id="resetColors">恢复默认</button>'+closeBtn()+'</div>'+
+      '<div class="card group presets">'+choices+'</div>'+
+      '<div class="row colorHeading"><h3>自定义配色</h3><button id="loadColors" class="link">使用已存配色</button></div>'+
+      '<div class="card colorPanel"><div class="colorFields">'+field('cool','未超支 · 笑脸')+field('warm','已超支 · 哭脸')+'</div>'+
+      '<div class="row density"><label for="density">底色浓度</label><output id="densityLabel" for="density"></output></div>'+
+      '<input type="range" id="density" min="15" max="100" step="1">'+
+      '<div class="cal" id="colorScale" aria-label="预算支出从低到高五档预览">'+tiles+'</div>'+
+      '<button id="keepColors" aria-live="polite"></button></div>'+
+      '<p class="hint">点色块或输入六位色值，调整后立即生效。'+
+      (!enabled('expenseHeat')||!enabled('budgetFaces')?'需开启热力图与日均预算表情。':'有月预算时，金额越高，底色越浓。')+
+      (payload.temporaryPreferences?'本次演示不保存配色。':'当前配色自动保存，可另存一组自定义配色。')+'</p>','guide colorSheet')
+    refresh(true)
+    dialog.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>choose(themes[Number(b.dataset.preset)]))
+    $('resetColors').onclick=()=>choose(themes[0])
+    $('keepColors').onclick=()=>{
+      const {cool,warm,strength}=current
+      saved={cool,warm,strength}
+      choose(saved)
+    }
+    $('loadColors').onclick=()=>{if(saved)choose(saved)}
+    $('density').oninput=e=>edit('strength',+e.target.value)
+    for(const k of ['cool','warm']){
+      const picker=$(k+'Color'),hex=$(k+'Hex')
+      picker.oninput=picker.onchange=()=>{
+        const v=picker.value.toUpperCase()
+        hex.value=v
+        if(v!==current[k])edit(k,v)
+      }
+      hex.oninput=()=>{
+        const v=hex.value.trim().replace(/^#/,'').toUpperCase()
+        const valid=/^[0-9A-F]{6}$/.test(v)
+        hex.setAttribute('aria-invalid',String(!valid))
+        if(valid){
+          picker.value='#'+v
+          if(picker.value.toUpperCase()!==current[k])edit(k,'#'+v)
+        }
+      }
+      hex.onblur=()=>{
+        if(hex.getAttribute('aria-invalid')==='true')notify('请输入六位十六进制色值，已保留上次颜色')
+        hex.value=current[k]
+        hex.removeAttribute('aria-invalid')
+      }
+      hex.onkeydown=e=>{if(e.key==='Enter')hex.blur()}
+    }
+  }
+  return {name,open,redraw,flush}
+})()
 function damageBanner(){
   if(!damaged)return ''
   const action=repairable?btn('recoverDamage','核对后恢复本机账本','primary'):''
@@ -885,7 +1460,9 @@ function updateReadOnly(){
   const blocked='[data-act="restore"],[data-act="rollback"],[data-act="rename"],[data-act="privacy"],[data-act="add"],[data-act="in"],[data-act="out"],[data-act^="addDay:"],[data-act="widgetAdd"]'
   for(const el of content.querySelectorAll(blocked)){el.disabled=!!damaged;el.style.opacity=damaged?'0.55':''}
 }
+modules.set('reading','明细易读模式')
 function paint(reset=false){
+  document.documentElement.classList.toggle('reading',enabled('reading'))
   renderedDay=L.date()
   const prev=content.scrollTop
   const focused=captureFocus(document.activeElement,frame)
@@ -895,9 +1472,12 @@ function paint(reset=false){
     ${payload.preview?'<small>预览</small>':''}
     ${page==='设置'?'':btn('months',month.slice(0,4)+'年'+name(month)+icon('下',14),'month')}
     ${btn('exit',icon('关',17),'round','退出账本')}`
-  const rs=rows()
+  const rs=page==='设置'?[]:rows()
   content.innerHTML=damageBanner()+(page==='统计'?stats(rs):page==='日历'?calendar(rs):page==='设置'?settings():home(rs))+'<div class="pad"></div>'
   updateReadOnly()
+  if(page==='日历')calendarColors.redraw()
+  const delta=content.querySelector('.dayDelta')
+  if(delta&&delta.scrollWidth>delta.clientWidth+1)delta.hidden=true
   updateControls(content)
   syncNav()
   content.scrollTop=reset?0:prev
@@ -936,21 +1516,92 @@ function selectBudgetMonth(next){
   if(isDraftDirty())askDraft(()=>budgetSheet(next),()=>saveBudget(next))
   else budgetSheet(next)
 }
+modules.set('wideSearch','跨月搜索与筛选')
+// Keep the sorted range and most recent result only for this open search.
+layouts.set('searchScope',['查账范围提示','在笔数和收支合计前显示实际起止月份，跨年时标清年份。'])
+// The input owns its cache, so replacing the sheet releases all references.
+function createWideSearch(L,source,anchor){
+  const d=new Date(anchor+'-01T12:00:00')
+  d.setMonth(d.getMonth()-2)
+  const first=L.date(d).slice(0,7)
+  let period,ordered,previous,results
+  return (range,type,account,term)=>{
+    const q=term.trim().toLowerCase()
+    const key=JSON.stringify([range,type,account,q])
+    if(previous===key)return results
+    if(period!==range){
+      const subset=range==='all'?source:source.filter(row=>{
+        const m=row.day.slice(0,7)
+        if(range==='year')return m.slice(0,4)===anchor.slice(0,4)
+        if(range==='quarter')return m>=first&&m<=anchor
+        return m===anchor
+      })
+      ordered=L.sorted(subset)
+      period=range
+    }
+    results=ordered.filter(row=>{
+      if((type&&type!==row.type)||(account&&account!==row.account))return false
+      return !q||row.note.toLowerCase().includes(q)||row.cat.includes(q)||row.account.includes(q)||
+        (/^[0-9.]+$/.test(q)&&L.amount(row.sum,false).includes(q))
+    })
+    previous=key
+    return results
+  }
+}
+function searchPeriod(anchor,range){
+  if(range==='all')return '全部日期'
+  const year=anchor.slice(0,4)
+  if(range==='year')return year+'年'
+  if(range!=='quarter')return year+'年'+name(anchor)
+  const first=shift(anchor,-2)
+  return first.slice(0,4)===year?year+'年'+Number(first.slice(5))+'–'+name(anchor):
+    first.slice(0,4)+'年'+name(first)+'至'+year+'年'+name(anchor)
+}
+function wideFilters(){
+  const menu=(id,label,items)=>`<select id="${id}" aria-label="${label}">${items.map(([value,text])=>`<option value="${esc(value)}">${esc(text)}</option>`).join('')}</select>`
+  return '<div id="searchFilters">'+
+    menu('searchRange','日期范围',[['month','当月'],['quarter','近三月'],['year','当年'],['all','全部日期']])+
+    menu('searchType','收支类型',[['','全部收支'],['out','支出'],['in','收入']])+
+    menu('searchAccount','账户',[['','全部账户'],...L.accounts.map(a=>[a,a])])+'</div>'
+}
 function filterSheet(c) {
   pick=c||'';query='';resultLimit=60
-  sheet(header(c?c+' · '+name(month)+(kind==='out'?'支出':'收入'):'搜索'+name(month)+'明细')+
-    (!c?`<label class="find">${icon('搜索')}<input id="q" type="search" placeholder="备注、分类、账户或金额" maxlength="100"></label>`:'')+'<div id="matches"></div>','results')
+  const wide=!c&&enabled('wideSearch')
+  const heading=wide?(enabled('searchScope')?'搜索明细':'搜索明细 · '+month.slice(0,4)+'年'+name(month)):'搜索'+name(month)+'明细'
+  sheet(header(c?c+' · '+name(month)+(kind==='out'?'支出':'收入'):heading)+
+    (!c?`<label class="find">${icon('搜索')}<input id="q" type="search" placeholder="备注、分类、账户或金额" maxlength="100"></label>`:'')+
+    (wide?wideFilters():'')+'<div id="matches"></div>','results')
+  if(wide){
+    $('q').searchRows=createWideSearch(L,db.rows,month)
+    $('searchFilters').addEventListener('change',()=>{resultLimit=60;matches()})
+  }
   matches();if(!c)$('q').focus({preventScroll:true})
 }
 function matches(){
-  const rs=rows().filter(r=>pick?r.cat===pick&&r.type===kind:[r.note,r.cat,r.account,L.amount(r.sum,false)].some(v=>v.toLowerCase().includes(query.toLowerCase())))
+  const search=!pick&&$('q')?.searchRows
+  const range=search?$('searchRange').value:'month'
+  const rs=search?search(range,$('searchType').value,$('searchAccount').value,query):
+    rows().filter(r=>pick?r.cat===pick&&r.type===kind:[r.note,r.cat,r.account,L.amount(r.sum,false)].some(v=>v.toLowerCase().includes(query.toLowerCase())))
   const s=L.stats(rs)
   const focused=captureFocus(document.activeElement,$('matches'))
-  $('matches').innerHTML=`<p class="dim">${rs.length} 笔　支 ${int(s.out)}　收 ${int(s.inc)}</p>`+list(rs,'没有符合条件的记录',false,resultLimit)
+  const scoped=search&&enabled('searchScope')
+  if(scoped)$('searchRange').classList.toggle('activePeriod',range!=='month')
+  const summary=scoped?'<b class="searchPeriod">'+searchPeriod(month,range)+'</b>　':''
+  $('matches').innerHTML=`<p class="dim" role="status">${summary}${rs.length} 笔　支 ${int(s.out)}　收 ${int(s.inc)}</p>`+list(rs,'没有符合条件的记录',false,resultLimit,range!=='month')
   if(focused&&!focusTracked(focused,$('matches')))focusTracked(null,dialog,dialog)
 }
 function keypad() {
   return `<div class="keys">${['1','2','3','4','5','6','7','8','9','.','0','del'].map(k=>btn('key:'+k,k==='del'?icon('退',24):k,'',k==='del'?'退格':k)).join('')}</div>`
+}
+modules.set('repeatEntry','再记一笔')
+function repeatEntry(){
+  if(damaged||!enabled('repeatEntry')||!editing?.id)return
+  const r=db.rows.find(item=>item.id===editing.id)
+  if(!r)return
+  const copy=()=>entry(null,{type:r.type,cat:r.cat,account:r.account,note:r.note,
+    day:L.date(),prefilledDay:true,value:L.amount(r.sum,false).replace(/\.00$/,''),repeat:true})
+  if(isDraftDirty())ask('用原记录再记一笔？','将放弃当前未保存的修改，使用原记录填写今天的新草稿。','放弃修改并复制',copy)
+  else copy()
 }
 function entry(r,opt={}) {
   const now=new Date(),type=opt.type==='in'?'in':'out'
@@ -964,14 +1615,17 @@ function entry(r,opt={}) {
   raw=r?L.amount(r.sum,false).replace(/\.00$/,''):opt.value||''
   // Existing amounts are preserved until the first deliberate keypad edit.
   // New entries (including shortcut prefills) use the existing append behavior.
-  replaceAmountOnInput=!!r
+  replaceAmountOnInput=!!r||!!opt.repeat
+  const saveButton=btn('save',r?'保存修改':'保存','primary')
+  const actions=r&&!damaged&&enabled('repeatEntry')?
+    '<div class="repeatActions">'+btn('repeatEntry','再记一笔','primary')+saveButton+'</div>':saveButton
   sheet(`<div class="row entryTop">${closeBtn()}<div class="seg" id="type" role="group" aria-label="收支类型"></div>${r?btn('remove',icon('删',18),'round warn','删除记录'):'<div style="width:44px"></div>'}</div>
   <div class="amount num"><span>¥</span><output id="digits"></output>${btn('clear','清空','clear')}</div>
   <div id="cats"></div>
   <div class="fields"><label class="note">${icon('笔记',17)}<input id="note" type="text" maxlength="100" placeholder="备注" enterkeyhint="done" value="${esc(editing.note)}"></label>
   <label class="choice">${icon('账户',16)}<span id="acct">${editing.account}</span><select id="account" aria-label="账户">${L.accounts.map(a=>`<option ${a===editing.account?'selected':''}>${a}</option>`).join('')}</select></label>
   <label class="choice">${icon('日历',16)}<span id="daytext"></span><input id="date" aria-label="日期" type="date" min="1900-01-01" max="2199-12-31" value="${editing.day}"></label></div>
-  ${keypad()}${btn('save',r?'保存修改':'保存','primary')}`,'entry')
+  ${keypad()}${actions}`,'entry')
   refreshEntry();digits()
   const readDraft=()=>({
     amount:amountSignature(raw),type:editing.type,cat:editing.cat,
@@ -986,6 +1640,11 @@ function entry(r,opt={}) {
     value.amount!==''||value.note!==''||value.cat!==L.categories(value.type)[0]||
     value.day!==defaultDay||value.account!==defaultAccount})
 }
+layouts.set('dateCue',['补记日期提示','新增非当天的账目时，突出所选日期并在保存按钮中显示日期。'])
+function entryDateCue(day,today){
+  const [year,m,d]=day.split('-')
+  return (year===today.slice(0,4)?'':year+' 年 ')+Number(m)+' 月 '+Number(d)+' 日'
+}
 function refreshEntry(){
   const t=editing.type
   if(!$('type').childElementCount)$('type').innerHTML=['out','in'].map(k=>btn('type:'+k,k==='out'?'支出':'收入')).join('')
@@ -995,7 +1654,11 @@ function refreshEntry(){
   for(const b of $('cats').children)b.setAttribute('aria-pressed',String(b.classList.contains('selected')))
   if(focused&&!focusTracked(focused,$('cats')))focusTracked(null,dialog,dialog)
   $('acct').textContent=editing.account
-  $('daytext').textContent=editing.day===L.date()?'今天':editing.day.slice(0,4)===L.date().slice(0,4)?editing.day.slice(5).replace('-','/'):editing.day.replace(/-/g,'/')
+  const custom=enabled('dateCue')&&!editing.id&&editing.day!==L.date()
+  const dateText=custom?entryDateCue(editing.day,L.date()):''
+  $('daytext').closest('label').classList.toggle('pastChoice',custom)
+  if(!editing.id)dialog.querySelector('[data-act="save"]').textContent=custom?'保存到 '+dateText:'保存'
+  $('daytext').textContent=custom?dateText:editing.day===L.date()?'今天':editing.day.slice(0,4)===L.date().slice(0,4)?editing.day.slice(5).replace('-','/'):editing.day.replace(/-/g,'/')
 }
 function digits(){
   const out=$('digits');out.textContent=raw||'0.00';out.className=raw?'':'faint'
@@ -1069,9 +1732,31 @@ async function commit(next,message,after,undo) {
   paint(page!=='设置')
   notify(message,undo?TOAST_MS.undo:TOAST_MS.normal,undo)
 }
+modules.set('undoDelete','删除后可撤销')
+function deleteRecord(){
+  const index=db.rows.findIndex(r=>r.id===editing.id)
+  const original=db.rows[index]
+  if(!original||damaged)return
+  const undo=enabled('undoDelete')?{deleted:original,index}:null
+  const message=original.day+' · '+original.cat+' · '+cash(original.sum)+
+    (isDraftDirty()?'\n当前未保存的修改也会丢弃。':'')
+  ask('删除这笔记录？',message,'删除',()=>lock(()=>commit(
+    {...db,rows:db.rows.filter(r=>r.id!==original.id)},'已删除记录',null,undo)))
+}
 function undoSave(){
   const last=undoRecord
   if(!last||last.revision!==db.revision||(!shade.hidden&&!dismissMotion)||!$('confirm').hidden)return clearNotice()
+  if(last.deleted){
+    const r=last.deleted
+    if(!enabled('undoDelete')||damaged||db.rows.some(v=>v.id===r.id))return clearNotice()
+    const data=db.rows.slice()
+    data.splice(last.index,0,r)
+    clearNotice()
+    return lock(()=>commit({...db,rows:data},'已撤销删除',()=>{
+      goMonth(r.day.slice(0,7));day=r.day
+      if(page==='统计')kind=r.type
+    }))
+  }
   const data=last.previous?db.rows.map(r=>r.id===last.id?last.previous:r):db.rows.filter(r=>r.id!==last.id)
   clearNotice()
   return lock(()=>commit({...db,rows:data},last.previous?'已撤销修改':'已撤销记账',()=>{
@@ -1159,13 +1844,14 @@ document.addEventListener('click',e=>{
   if(!$('confirm').hidden&&a!=='cancel'&&a!=='confirm'&&a!=='saveDraft')return
   if(damaged&&['add','in','out','addDay','widgetAdd','setCap','setName','save','saveDraft','remove','undo','restore','rollback'].includes(a))return notify(damagedMessage,TOAST_MS.error)
   switch(a){
-    case 'exit': if(!shade.hidden){requestDismiss();break}if(!demo)lock(()=>request({op:'close'}));else notify('这是独立预览，可以直接关闭页面');break
+    case 'exit': if(!shade.hidden){requestDismiss();break}if(!demo)lock(async()=>{await calendarColors.flush();await request({op:'close'})});else notify('这是独立预览，可以直接关闭页面');break
     case 'rename':renameSheet();break
     case 'setName': saveName();break
     case 'cancel': answer(false);break
     case 'confirm': answer(true);break
     case 'saveDraft': answer('save');break
     case 'undo': undoSave();break
+    case 'calendarColors':calendarColors.open();break
     case 'appearance': lock(()=>chooseAppearance(v));break
     case 'tab':
       if(page===v){content.scrollTo({top:0,behavior:reduceMotion.matches?'instant':'smooth'});break}
@@ -1186,6 +1872,7 @@ document.addEventListener('click',e=>{
         motion($('statView'),[{opacity:.68},{opacity:1}],160)
       }
       break
+    case 'incomeDay':
     case 'day': day=v;limit=60;paint();break
     case 'highlight': highlightCategory(v);break
     case 'cat': filterSheet(v);break
@@ -1205,17 +1892,14 @@ document.addEventListener('click',e=>{
     case 'widgetAdd':entry(null,{day:L.date()});break
     case 'widgetBudget':budgetSheet(L.date().slice(0,7));break
     case 'widgetStats':close();goMonth(L.date().slice(0,7));page='统计';kind='out';paint(true);break
+    case 'repeatEntry':repeatEntry();break
     case 'edit': entry(db.rows.find(r=>r.id===v));break
     case 'type': if(editing.type!==v){editing.type=v;editing.cat=L.categories(v)[0];refreshEntry()}break
     case 'choose': editing.cat=v;refreshEntry();break
     case 'key': key(v);break
     case 'clear': raw='';replaceAmountOnInput=false;digits();break
     case 'save': save();break
-    case 'remove': {
-      const r=editing
-      ask('删除这笔记录？',r.day+' · '+r.cat+' · '+cash(r.sum)+(isDraftDirty()?'\n当前未保存的修改也会丢弃。':''),'删除',()=>lock(()=>commit({...db,rows:db.rows.filter(x=>x.id!==r.id)},'已删除记录')))
-      break
-    }
+    case 'remove':deleteRecord();break
     case 'backup':case 'csv':lock(async()=>{
       const r=await request({op:a,revision:db.revision})
       if(a==='backup'&&r.sent&&r.lastExport){
@@ -1231,6 +1915,11 @@ document.addEventListener('click',e=>{
       break
     case 'rollback': lock(previewRollback);break
     case 'recoverDamage': confirmDamagedRecovery();break
+    case 'features':featurePanel();break
+    case 'layouts':if(layouts.size)layoutPanel();break
+    case 'featureGuide':featureGuide(v);break
+    case 'guideItem':toggleGuideItem(v);break
+    case 'featureDefaults':lock(()=>configureFeature('defaults',true));break
     case 'help': help();break
   }
 })
@@ -1239,6 +1928,12 @@ document.addEventListener('input',e=>{
 })
 document.addEventListener('change',e=>{
   const id=e.target.id,v=e.target.value
+  if(e.target.dataset.feature){
+    const el=e.target,key=el.dataset.feature
+    if(busy)el.checked=enabled(key)
+    else lock(()=>configureFeature(key,el.checked,el))
+    return
+  }
   if(e.target.dataset.act==='privacy'){
     const el=e.target
     if(busy||damaged){el.checked=db.privateWidget;if(damaged)notify(damagedMessage,TOAST_MS.error);return}
@@ -1329,12 +2024,13 @@ function openLaunchSheet(next,budgetMonth){
   else if(next.add&&damaged)notify(damagedMessage,TOAST_MS.error)
   else if(next.scene==='budget')budgetSheet(budgetMonth)
   else if(next.scene==='week')weekSheet()
+  else if(next.scene==='guide'&&modules.size)featureGuide()
 }
 applyAppearance()
 if(options.month&&L.monthOK(options.month))goMonth(options.month)
 if(options.scene==='stats')page='统计'
 if(options.scene==='calendar')page='日历'
-if(options.scene==='settings')page='设置'
+if(options.scene==='settings'||options.scene==='guide')page='设置'
 paint(true)
 queueViewportLayout()
 openLaunchSheet(options)
